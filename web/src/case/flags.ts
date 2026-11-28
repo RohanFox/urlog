@@ -17,6 +17,9 @@ const NAMES: Record<string, string> = {
   seen_elsewhere: 'seen in another case',
   no_stored_histogram: 'no stored timeline',
   control_bytes: 'holds control bytes',
+  not_understood: 'not understood',
+  rejects_high: 'many rejected lines',
+  time_from_file: 'time from the file',
 };
 
 /** What a file that was kept and not parsed was taken for, in words. A format without words here is shown by its name. */

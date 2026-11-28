@@ -119,6 +119,35 @@
   overflow-wrap: anywhere;
 }
 
+/* What a parse found, in sentences: they wrap at a width that leaves the name and the counts in view. */
+.files-table .file-quality {
+  display: block;
+  min-width: var(--w-filter);
+  max-width: var(--w-lead);
+  white-space: normal;
+}
+
+/* What a file's row offers about a parse that read it badly: a link, a button, a choice, side by side. */
+.file-offers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-6);
+  margin-top: var(--sp-4);
+  color: var(--ink);
+}
+
+.file-offers:empty {
+  display: none;
+}
+
+/* Beside a small button the choice of a source has the button's height. */
+.file-offers .input {
+  height: var(--ctl-sm);
+  padding: 0 var(--sp-6);
+  font-size: var(--fs-12);
+}
+
 /* The state's column is as wide as the state; a reason under it wraps, at a readable width. */
 .files-table .file-reason {
   min-width: var(--w-filter);
@@ -162,6 +191,10 @@
 }
 
 @media (--from-1600) {
+  .files-table .file-quality {
+    max-width: var(--w-form);
+  }
+
   .hash-full {
     display: inline;
   }

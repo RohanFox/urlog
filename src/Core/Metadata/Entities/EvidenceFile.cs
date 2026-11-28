@@ -179,6 +179,18 @@ public sealed class EvidenceFile
     public long RejectCount { get; set; }
 
     /// <summary>
+    /// The rejects of the committed parse by reason, as <see cref="ParseQuality.ReasonsJson"/> writes them; they add
+    /// up to <see cref="RejectCount"/>. Null for a parse committed before the reasons were kept.
+    /// </summary>
+    public string? RejectReasons { get; set; }
+
+    /// <summary>
+    /// Rows of the committed parse dated from the file's own time because no time was read from the line or from a
+    /// line before it. Null for a parse committed before the count was kept.
+    /// </summary>
+    public long? TimeFromFileRows { get; set; }
+
+    /// <summary>
     /// The compressed input ended before its format says it should: the rows are what could be read. Set by the
     /// commit that made them visible, with the two offsets below.
     /// </summary>

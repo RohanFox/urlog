@@ -173,7 +173,9 @@ public sealed class NginxSource : ILogSource, ISniffDetail
 
             if (status != Status.Ok)
             {
-                ctx.Reject(line, record.FileOffset, Reason(status));
+                // With no layout for the chunk, the status is where the first built-in stopped fitting a line it
+                // was never written for. That says nothing about the line, so the reason is the one true statement.
+                ctx.Reject(line, record.FileOffset, layout is null && status != Status.EmptyLine ? NoLayoutFits : Reason(status));
                 continue;
             }
 
@@ -782,6 +784,8 @@ public sealed class NginxSource : ILogSource, ISniffDetail
         NginxVariableKind.Status => Status.BadStatus,
         _ => fallback,
     };
+
+    private static ReadOnlySpan<byte> NoLayoutFits => "no layout fits"u8;
 
     private static ReadOnlySpan<byte> Reason(Status status) => status switch
     {

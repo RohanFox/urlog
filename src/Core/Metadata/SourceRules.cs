@@ -28,8 +28,12 @@ public sealed class SourceRules
         }
 
         RegistryKey = DetectionResult.RegistryKeyOf(FormatDetector.Version, ids);
+        SourceIds = ids;
         CheckOptions = checkOptions;
     }
+
+    /// <summary>The ids of the registered sources, in registration order.</summary>
+    public IReadOnlyList<string> SourceIds { get; }
 
     /// <summary>The key of a detection record this build would write.</summary>
     public string RegistryKey { get; }

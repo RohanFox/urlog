@@ -98,6 +98,7 @@ export function dashboard(over: Record<string, unknown> = {}) {
     unassigned: null,
     usage: null,
     usage_unavailable: null,
+    sources: ['nginx', 'syslog', 'generic'],
     ...over,
   };
 }
@@ -123,12 +124,14 @@ export function fileRecord(over: Record<string, unknown> = {}) {
     year: { value: null, given: false, assumed: false },
     encoding: 'utf-8',
     compression: null,
-    detection: { kind: 'log', source: 'nginx', confidence: 0.99, layout: 'combined', format: null, stale: false },
+    detection: { kind: 'log', source: 'nginx', confidence: 0.99, band: 'confident', layout: 'combined', format: null, stale: false },
     override: null,
     effective: { source: 'nginx', options: {}, options_from: {} },
     parse_generation: 1,
     rows: 36,
     rejects: 2,
+    reject_reasons: [{ reason: 'bad timestamp', rows: 2 }],
+    time_from_file_rows: 0,
     span: { from: '2026-10-01T00:00:04Z', to: '2026-10-08T23:59:58Z', undated_events: 0, future_events: 0 },
     stored_histogram: true,
     flags: [],

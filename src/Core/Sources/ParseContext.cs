@@ -14,6 +14,17 @@ public sealed class ParseContext
 {
     private static readonly byte[] RejectReasonKey = "reject_reason"u8.ToArray();
 
+    /// <summary>Distinct reject reasons one context counts by name.</summary>
+    public const int MaxRejectReasons = 16;
+
+    /// <summary>The name the rejects past <see cref="MaxRejectReasons"/> distinct reasons are counted under.</summary>
+    public const string OtherRejectReason = "other";
+
+    private readonly byte[]?[] _reasons = new byte[MaxRejectReasons][];
+    private readonly long[] _reasonRows = new long[MaxRejectReasons];
+    private int _reasonCount;
+    private int _lastReason;
+    private long _otherRejects;
     private IBatchWriter? _batch;
 
     public ulong CaseId { get; init; }
@@ -67,6 +78,34 @@ public sealed class ParseContext
 
     public long Rejects { get; private set; }
 
+    /// <summary>
+    /// Rows this context wrote with the file's own time because the line held none and no line before it did.
+    /// A source that dates such a row from <see cref="FileTime"/> reports each one with <see cref="CountTimeFromFile"/>.
+    /// </summary>
+    public long TimeFromFileRows { get; private set; }
+
+    /// <summary>Reports one row dated from <see cref="FileTime"/>. Rows that carry the time of the line before are not reported.</summary>
+    public void CountTimeFromFile() => TimeFromFileRows++;
+
+    /// <summary>
+    /// Adds this context's rejects by reason to <paramref name="into"/>. A source has a handful of fixed reasons;
+    /// past <see cref="MaxRejectReasons"/> distinct ones the rest are counted under <see cref="OtherRejectReason"/>.
+    /// </summary>
+    public void AddRejectReasonsTo(IDictionary<string, long> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        for (var i = 0; i < _reasonCount; i++)
+        {
+            var name = Encoding.UTF8.GetString(_reasons[i]!);
+            into[name] = (into.TryGetValue(name, out var have) ? have : 0) + _reasonRows[i];
+        }
+
+        if (_otherRejects > 0)
+        {
+            into[OtherRejectReason] = (into.TryGetValue(OtherRejectReason, out var have) ? have : 0) + _otherRejects;
+        }
+    }
+
     /// <summary>Attaches the batch that <see cref="Reject"/> writes to. Called by core before each chunk; tests may call it.</summary>
     public void Bind(IBatchWriter batch)
     {
@@ -87,6 +126,39 @@ public sealed class ParseContext
         batch.AppendExtra(RejectReasonKey, reason);
         batch.CommitRow();
         Rejects++;
+        Tally(reason);
+    }
+
+    // A run of rejects mostly repeats one reason, so the last one hit is compared first. The copy of a reason is
+    // made once per distinct reason of a file, never per row.
+    private void Tally(ReadOnlySpan<byte> reason)
+    {
+        var last = _lastReason;
+        if (last < _reasonCount && reason.SequenceEqual(_reasons[last]))
+        {
+            _reasonRows[last]++;
+            return;
+        }
+
+        for (var i = 0; i < _reasonCount; i++)
+        {
+            if (reason.SequenceEqual(_reasons[i]))
+            {
+                _reasonRows[i]++;
+                _lastReason = i;
+                return;
+            }
+        }
+
+        if (_reasonCount == MaxRejectReasons)
+        {
+            _otherRejects++;
+            return;
+        }
+
+        _reasons[_reasonCount] = reason.ToArray();
+        _reasonRows[_reasonCount] = 1;
+        _lastReason = _reasonCount++;
     }
 
     /// <summary>String overload for callers outside the hot path; transcodes on the stack, no heap allocation up to 256 bytes.</summary>

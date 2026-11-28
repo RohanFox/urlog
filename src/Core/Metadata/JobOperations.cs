@@ -20,7 +20,9 @@ public sealed record JobCounts(long ChunksRead, long ChunksParsed, long Rows, lo
 /// <param name="FutureRows">Rows dated later than the file's arrival plus <see cref="EventTime.FutureMargin"/>.</param>
 /// <param name="SpansDst">The file was read with one zone offset and its events lie on both sides of a change of it.</param>
 /// <param name="HistogramFilled">The stored histogram of this generation was written before the commit.</param>
-public sealed record JobOutcome(Urlog.Core.Pipeline.InputEnd End, DateTime? TsMin = null, DateTime? TsMax = null, bool SpansDst = false, long UndatedRows = 0, long FutureRows = 0, bool HistogramFilled = false);
+/// <param name="RejectReasons">The rejects by reason; null when the caller did not count them, and the file row then keeps none.</param>
+/// <param name="TimeFromFileRows">Rows dated from the file's own time; null when the caller did not count them.</param>
+public sealed record JobOutcome(Urlog.Core.Pipeline.InputEnd End, DateTime? TsMin = null, DateTime? TsMax = null, bool SpansDst = false, long UndatedRows = 0, long FutureRows = 0, bool HistogramFilled = false, IReadOnlyDictionary<string, long>? RejectReasons = null, long? TimeFromFileRows = null);
 
 /// <summary>What the runner found when it compared the bytes it read with the intake record (evidence rule 4).</summary>
 public sealed record IntegrityMismatch(string ActualSha256, long ActualSize);
@@ -241,6 +243,8 @@ public static class JobOperations
             file.State = FileState.Parsed;
             file.RowCount = counts.Rows;
             file.RejectCount = counts.Rejects;
+            file.RejectReasons = outcome.RejectReasons is null ? null : ParseQuality.ReasonsJson(outcome.RejectReasons);
+            file.TimeFromFileRows = outcome.TimeFromFileRows;
             // Every one of these is this parse's finding: a re-parse of a file that was cut short and has since
             // been replaced by nothing (the bytes never change) finds the same, and a new source may find new times.
             var end = outcome.End;
@@ -284,6 +288,17 @@ public static class JobOperations
             if (committed > 0)
             {
                 var details = new Dictionary<string, object?> { ["from_generation"] = committed, ["to_generation"] = job.Generation, ["job_id"] = job.Id, ["rows"] = counts.Rows, ["rejects"] = counts.Rejects };
+                // Counts by reason and no line: the reasons are literals of the source.
+                if (outcome.RejectReasons is { } reasons)
+                {
+                    details["reject_reasons"] = reasons.OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary(p => p.Key, p => (object?)p.Value, StringComparer.Ordinal);
+                }
+
+                if (outcome.TimeFromFileRows is { } timeFromFile)
+                {
+                    details["time_from_file_rows"] = timeFromFile;
+                }
+
                 await audit.AppendAsync(db, AuditEntry.ForFile(AuditActions.SystemActor, null, AuditActions.FileReparse, file, caseName, details), cancellationToken).ConfigureAwait(false);
             }
 

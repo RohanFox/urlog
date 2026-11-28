@@ -510,6 +510,10 @@ namespace Urlog.Core.Metadata.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("reject_count");
 
+                    b.Property<string>("RejectReasons")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("reject_reasons");
+
                     b.Property<long?>("RootFileId")
                         .HasColumnType("INTEGER")
                         .HasColumnName("root_file_id");
@@ -561,6 +565,10 @@ namespace Urlog.Core.Metadata.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("TEXT")
                         .HasColumnName("stored_path");
+
+                    b.Property<long?>("TimeFromFileRows")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("time_from_file_rows");
 
                     b.Property<string>("Timezone")
                         .HasMaxLength(64)

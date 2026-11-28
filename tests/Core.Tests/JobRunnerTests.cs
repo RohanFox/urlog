@@ -754,6 +754,30 @@ public sealed class JobRunnerTests
         Assert.Contains("ClickHouse error 60", failed.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task TheCommitKeepsTheRejectsByReasonAndTheRowsDatedFromTheFile()
+    {
+        await using var h = await RunnerHarness.CreateAsync();
+        var @case = await h.AddCaseAsync("one");
+        var (bytes, lines) = TestData.NumberedLines(200_000, seed: 3, badEvery: 5);
+        var (file, job, _) = await h.AddFileAsync(@case.Id, bytes, "a.log");
+
+        await h.Runner().RunAsync(Ct);
+
+        var done = await h.JobAsync(job.Id);
+        Assert.True(done.State == JobState.Done, done.Message);
+        var parsed = await h.FileAsync(file.Id);
+        Assert.Equal((long)lines, parsed.RowCount);
+        Assert.Equal(lines / 5, parsed.RejectCount);
+        Assert.Equal($"{{\"no leading number\":{lines / 5}}}", parsed.RejectReasons);
+        // The source dates no row from the file, and the runner says so with a count, not with nothing.
+        Assert.Equal(0, parsed.TimeFromFileRows);
+        // 20 % rejected: the lower level, since the count is over a hundred.
+        Assert.True(parsed.RejectCount >= ParseQuality.RejectsHighMinRows, $"rejects: {parsed.RejectCount}");
+        Assert.True(ParseQuality.RejectsHigh(parsed.RowCount, parsed.RejectCount));
+        Assert.Equal(FileState.Parsed, parsed.State);
+    }
+
     private static Urlog.Core.Ingest.Native.ClickHouseInsertException MemoryLimit() => new(
         241, "DB::Exception", "(total) memory limit exceeded: would use 6.58 GiB, current RSS: 5.74 GiB, maximum: 6.54 GiB", null);
 }

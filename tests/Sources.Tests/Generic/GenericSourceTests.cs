@@ -27,6 +27,33 @@ public sealed class GenericSourceTests
     }
 
     [Fact]
+    public async Task RowsBeforeTheFirstTimeOfTheFileAreCountedAndCarriedOnesAreNot()
+    {
+        // The sample has one line before its first timestamp and five that carry the time of the line before.
+        var (rows, result) = await Fixtures.ParseFileWithResultAsync(new GenericSource(), Fixtures.Path("generic", "sample.log"), timeZoneHint: SampleOffset, yearHint: SampleYear, fileTime: SampleFileTime);
+        Assert.Equal(1, result.TimeFromFileRows);
+        Assert.Equal(rows.Count(r => r.Extras.GetValueOrDefault("timestamp.source") == "file"), result.TimeFromFileRows);
+
+        // A file of a program that writes no time: every row takes the file's.
+        var path = Path.Combine(Path.GetTempPath(), "urlog-no-time-" + Guid.NewGuid().ToString("n") + ".log");
+        await File.WriteAllLinesAsync(path, Enumerable.Range(0, 40).Select(i => i % 2 == 0 ? $"worker {i} started" : $"queue depth {i * 3 % 17}"), TestContext.Current.CancellationToken);
+        try
+        {
+            var (none, all) = await Fixtures.ParseFileWithResultAsync(new GenericSource(), path, fileTime: SampleFileTime);
+            Assert.Equal((40, 40L, 0L), (none.Count, all.TimeFromFileRows, all.Rejects));
+            Assert.All(none, r => Assert.Equal(("2026-03-02T08:00:00.000Z", "file"), (r.Ts, r.Extras["timestamp.source"])));
+
+            // Without a file time the rows are undated, which is another statement and is not counted here.
+            var (_, undated) = await Fixtures.ParseFileWithResultAsync(new GenericSource(), path);
+            Assert.Equal(0, undated.TimeFromFileRows);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task SampleRoundTripsExpectedJsonl()
     {
         var expected = Fixtures.ReadExpected("generic");

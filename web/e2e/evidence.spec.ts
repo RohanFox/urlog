@@ -189,6 +189,75 @@ test('a file that is not text is kept with its reason, counted, and parsed as te
   await expect(row.getByRole('button', { name: /Parse/ })).toHaveCount(0);
 });
 
+/** Access lines in a layout of a site's own: a token after the address and fields behind the user agent. No built-in layout fits them. */
+function siteLayoutLog(lines: number): Buffer {
+  const text: string[] = [];
+  for (let i = 0; i < lines; i++) {
+    const code = i % 10 === 9 ? '-' : ['RO', 'DE', 'US', 'FR'][i % 4];
+    text.push(`203.0.113.${(i % 200) + 1} ${code} - - [01/Mar/2026:00:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} +0200] "GET /site/${i} HTTP/1.1" 200 ${512 + i} "-" "curl/8.11.0" "-" "www.example.com" 0.004 0.003 443 ${512 + i} TLSv1.3 - MISS\n`);
+  }
+  return Buffer.from(text.join(''));
+}
+
+/** A combined log in which one line in twenty-one has a date that does not exist. */
+function mostlyGoodLog(good: number, bad: number): Buffer {
+  const text: string[] = [];
+  for (let i = 0; i < good; i++) {
+    text.push(`198.51.100.${(i % 200) + 1} - - [02/Mar/2026:${String(Math.floor(i / 3600) % 24).padStart(2, '0')}:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} +0000] "GET /good/${i} HTTP/1.1" 200 ${100 + i} "-" "curl/8.11.0"\n`);
+    if (i < bad) {
+      text.push(`198.51.100.9 - - [31/Feb/2026:00:00:00 +0000] "GET /bad/${i} HTTP/1.1" 200 10 "-" "curl/8.11.0"\n`);
+    }
+  }
+  return Buffer.from(text.join(''));
+}
+
+test('a file its source read badly says so in place of the tick, is counted, and leads to its rejected lines', async ({ page }) => {
+  await openCase(page);
+  await page.getByLabel('Files to add').setInputFiles([
+    { name: 'site.log', mimeType: 'text/plain', buffer: siteLayoutLog(300) },
+    { name: 'mostly.log', mimeType: 'text/plain', buffer: mostlyGoodLog(3000, 150) },
+    { name: 'worker.out', mimeType: 'text/plain', buffer: Buffer.from(Array.from({ length: 200 }, (_, i) => `worker ${i} started, queue depth ${(i * 3) % 17}\n`).join('')) },
+  ]);
+
+  // Every line rejected: the file is parsed, and what stands in its row is what the source made of it.
+  const site = fileRow(page, 'site.log');
+  await expect(site).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300). They are kept as plain lines without a time.', { timeout: 60_000 });
+  await expect(site).toContainText('probable');
+  const tick = 'path[d="M5 12.5 10 17.5 19 7.5"]';
+  await expect(site.locator(tick)).toHaveCount(0);
+  await expect(fileRow(page, 'sample.log').locator(tick)).toHaveCount(1);
+
+  const mostly = fileRow(page, 'mostly.log');
+  await expect(mostly).toContainText('Parsed, 4 % of lines not understood (bad timestamp: 150)', { timeout: 60_000 });
+  await expect(mostly.locator(tick)).toHaveCount(0);
+
+  const worker = fileRow(page, 'worker.out');
+  await expect(worker).toContainText('No time was read from 100 % of its lines: those rows carry the time the file was uploaded', { timeout: 60_000 });
+  await expect(worker.locator(tick)).toHaveCount(0);
+  await expect(worker.getByRole('link', { name: 'Show the rejected lines' })).toHaveCount(0);
+
+  const overview = page.getByRole('region', { name: 'Case overview' });
+  await expect(overview).toContainText('not understood 1');
+  await expect(overview).toContainText('many rejected lines 1');
+  // Two files: this one, and the bytes of the test before, which were parsed as text and hold no time either.
+  await expect(fileRow(page, 'blob.dat')).toContainText('those rows carry the time the file was uploaded');
+  await expect(overview).toContainText('time from the file 2');
+
+  // The rejected lines of the one file, all of them: they have no time, and the link asks for the range that holds such events.
+  await site.getByRole('link', { name: 'Show the rejected lines' }).click();
+  await expect(page.getByRole('region', { name: 'Events' })).toContainText('GET /site/', { timeout: 30_000 });
+  await expect(page.getByRole('region', { name: 'Events' })).toContainText(/of 300 events/);
+  await page.goBack();
+
+  // A person's answer to it: parse the file as text. Nothing is rejected then, and the tick is back.
+  const again = fileRow(page, 'site.log');
+  await again.getByRole('button', { name: 'Parse site.log as text' }).click();
+  await expect(again).toContainText('override', { timeout: 60_000 });
+  await expect(again.locator(tick)).toHaveCount(1, { timeout: 60_000 });
+  await expect(again).not.toContainText('Not understood');
+  await expect(page.getByRole('region', { name: 'Case overview' })).not.toContainText('not understood');
+});
+
 test('a read-only member reads the files and has no way to upload', async ({ page }) => {
   await openCase(page);
   const address = new URL(page.url()).pathname;

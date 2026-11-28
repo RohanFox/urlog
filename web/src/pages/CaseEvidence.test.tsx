@@ -240,4 +240,177 @@ describe('the evidence page of a case', () => {
     });
     expect((await screen.findByText('report.pdf')).closest('tr')).toHaveTextContent('taken for pdf');
   });
+
+  // The path of the tick a parsed file carries: a file its source read badly must not show it.
+  const TICK = 'path[d="M5 12.5 10 17.5 19 7.5"]';
+  const site = (over: Record<string, unknown> = {}) =>
+    fileRecord({
+      id: 21,
+      original_name: 'site.log',
+      version: 2,
+      detection: { kind: 'log', source: 'nginx', confidence: 0.6, band: 'probable', layout: null, format: null, stale: false },
+      rows: 3021121,
+      rejects: 3021121,
+      reject_reasons: [{ reason: 'no layout fits', rows: 3021121 }],
+      span: { from: null, to: null, undated_events: 3021121, future_events: 0 },
+      flags: ['undated', 'not_understood'],
+      ...over,
+    });
+  const mostly = () =>
+    fileRecord({ id: 22, original_name: 'mostly.log', rows: 20000, rejects: 700, reject_reasons: [{ reason: 'bad timestamp', rows: 680 }, { reason: 'no request', rows: 20 }], flags: ['rejects_high'] });
+  const noTime = () =>
+    fileRecord({
+      id: 23,
+      original_name: 'app.out',
+      detection: { kind: 'log', source: 'generic', confidence: 0, band: 'fallback', layout: null, format: null, stale: false },
+      effective: { source: 'generic', options: {}, options_from: {} },
+      rows: 4081,
+      rejects: 0,
+      reject_reasons: [],
+      time_from_file_rows: 3050,
+      flags: ['time_from_file'],
+    });
+  const withRole = (role: string, state = 'active') => dashboard({ case: { id: 7, name: 'payroll portal', state, my_role: role, owner: 'alice', task: null } });
+
+  it('shows a file its source did not understand as that, with the reasons, the band, no tick and what can be done', async () => {
+    const server = open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard({ files: { total: 2, arrived: 2, bytes_arrived: 4096, by_state: { parsed: 2 }, by_kind: { log: 2 }, rows: 3021157, rejects: 3021123, flags: { undated: 1, not_understood: 1, rejects_high: 0, time_from_file: 0 } } }) },
+      [`GET ${FILES}`]: { status: 200, body: { files: [fileRecord(), site()], next_after: null } },
+      'PUT /api/v1/cases/7/files/21/override': { status: 202, body: { changed: true } },
+    });
+    const user = userEvent.setup();
+
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Not understood: nginx could read none of the lines (no layout fits: 3,021,121). They are kept as plain lines without a time.');
+    expect(row).toHaveTextContent('nginx 60% probable');
+    expect(row.querySelector(TICK)).toBeNull();
+    expect(row).toHaveClass('row-err');
+    // A file that was read well keeps its tick, and a confident detection says nothing about its band.
+    const fine = (await screen.findByText('access.log')).closest('tr') as HTMLElement;
+    expect(fine.querySelector(TICK)).not.toBeNull();
+    expect(fine).not.toHaveTextContent('probable');
+    expect(fine).not.toHaveTextContent('confident');
+
+    // The rejected lines carry no time, so the search for them asks for the range that holds such events.
+    expect(within(row).getByRole('link', { name: 'Show the rejected lines' })).toHaveAttribute(
+      'href',
+      '/cases/7/search?q=file.id%3D21+reject_reason%3D*&from=1970-01-01T00%3A00%3A00Z&to=1980-01-01T00%3A00%3A00Z',
+    );
+
+    // The count is among the things to look at; a flag that counts nothing is not listed.
+    const overview = screen.getByRole('region', { name: 'Case overview' });
+    expect(overview).toHaveTextContent('not understood 1');
+    expect(overview).not.toHaveTextContent('many rejected lines');
+
+    // Another source: chosen first, then sent by its own button, for the version of the record that was shown.
+    expect(within(row).queryByRole('button', { name: /Parse site.log as syslog/ })).toBeNull();
+    const choice = within(row).getByRole('combobox', { name: 'Another source for site.log' });
+    expect(within(choice).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose another source', 'syslog']);
+    await user.selectOptions(choice, 'syslog');
+    await user.click(within(row).getByRole('button', { name: 'Parse site.log as syslog' }));
+    await vi.waitFor(() => {
+      expect(server.calls('PUT /api/v1/cases/7/files/21/override')).toHaveLength(1);
+    });
+    expect(server.calls('PUT /api/v1/cases/7/files/21/override')[0]?.body).toEqual({ source: 'syslog' });
+    expect(server.calls('PUT /api/v1/cases/7/files/21/override')[0]?.headers['If-Match']).toBe('"2"');
+  });
+
+  it('parses a file that was not understood as text by one action', async () => {
+    const server = open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site()], next_after: null } },
+      'PUT /api/v1/cases/7/files/21/override': { status: 202, body: { changed: true } },
+    });
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Parse site.log as text' }));
+    await vi.waitFor(() => {
+      expect(server.calls('PUT /api/v1/cases/7/files/21/override')).toHaveLength(1);
+    });
+    expect(server.calls('PUT /api/v1/cases/7/files/21/override')[0]?.body).toEqual({ source: 'generic' });
+  });
+
+  it('shows a parsed file with many rejected lines as parsed with their share and reasons, and no tick', async () => {
+    open({ 'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() }, [`GET ${FILES}`]: { status: 200, body: { files: [mostly()], next_after: null } } });
+    const row = (await screen.findByText('mostly.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Parsed, 3 % of lines not understood (bad timestamp: 680, no request: 20)');
+    expect(row.querySelector(TICK)).toBeNull();
+    expect(row).toHaveClass('row-warn');
+    expect(within(row).getByRole('link', { name: 'Show the rejected lines' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Parse mostly.log as text' })).toBeInTheDocument();
+  });
+
+  it('says of a file whose lines gave no time that its rows carry the time of the file, and shows no tick', async () => {
+    open({ 'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() }, [`GET ${FILES}`]: { status: 200, body: { files: [noTime()], next_after: null } } });
+    const row = (await screen.findByText('app.out')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Parsed');
+    // The file came through this interface: the time the server holds for it is when it was uploaded.
+    expect(row).toHaveTextContent('No time was read from 74 % of its lines: those rows carry the time the file was uploaded');
+    expect(row.querySelector(TICK)).toBeNull();
+    // Nothing was rejected and the file is text already: no search for rejects, no "as text", another source only.
+    expect(within(row).queryByRole('link', { name: 'Show the rejected lines' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /as text/ })).toBeNull();
+    expect(within(within(row).getByRole('combobox', { name: 'Another source for app.out' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose another source', 'nginx', 'syslog']);
+  });
+
+  it.each([
+    ['a member of an archive', { parent_file_id: 9, root_file_id: 9, archive_path: 'logs.zip!var/log/app.out' }, 'var/log/app.out'],
+    ['a file read from a disk', { source: 'cli' }, 'app.out'],
+    ['a file a watched folder received', { source: 'sftp' }, 'app.out'],
+  ])('names the time as the one the file came with for %s', async (_, over, shown) => {
+    open({ 'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() }, [`GET ${FILES}`]: { status: 200, body: { files: [{ ...noTime(), ...over }], next_after: null } } });
+    const row = (await screen.findByText(new RegExp(`${shown.replaceAll('.', '\\.')}$`))).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('No time was read from 74 % of its lines: those rows carry the modification time the file came with');
+    expect(row).not.toHaveTextContent('uploaded');
+  });
+
+  it('says the share a source could read when it is not zero, and "under 1 %" for a share that rounds to nothing', async () => {
+    open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
+      [`GET ${FILES}`]: {
+        status: 200,
+        body: {
+          files: [
+            site({ id: 31, original_name: 'some.log', rows: 1000, rejects: 880, reject_reasons: [{ reason: 'no layout fits', rows: 880 }] }),
+            site({ id: 32, original_name: 'few.log', rows: 1000, rejects: 997, reject_reasons: [{ reason: 'no layout fits', rows: 997 }] }),
+          ],
+          next_after: null,
+        },
+      },
+    });
+    expect((await screen.findByText('some.log')).closest('tr')).toHaveTextContent('Not understood: nginx could read 12 % of the lines (no layout fits: 880). They are kept as plain lines without a time.');
+    expect((await screen.findByText('few.log')).closest('tr')).toHaveTextContent('Not understood: nginx could read under 1 % of the lines (no layout fits: 997).');
+  });
+
+  it.each([
+    ['ro', 'active'],
+    ['owner', 'closed'],
+  ])('shows a %s member of a case that is %s what the parse said and the way to the lines, and offers no change', async (role, state) => {
+    open({ 'GET /api/v1/cases/7/dashboard': { status: 200, body: withRole(role, state) }, [`GET ${FILES}`]: { status: 200, body: { files: [site()], next_after: null } } });
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Not understood: nginx could read none of the lines');
+    expect(within(row).getByRole('link', { name: 'Show the rejected lines' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /Parse/ })).toBeNull();
+    expect(within(row).queryByRole('combobox')).toBeNull();
+  });
+
+  it('says why another source could not be named, in the words of the server', async () => {
+    open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site()], next_after: null } },
+      'PUT /api/v1/cases/7/files/21/override': problem(412, 'stale-write', 'file 21 was changed by someone else: read it again'),
+    });
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Parse site.log as text' }));
+    expect(await within(row).findByText('file 21 was changed by someone else: read it again')).toBeInTheDocument();
+  });
+
+  it('keeps the file as it is shown while the parse a person asked for waits', async () => {
+    open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site({ reparse: { job_id: 40, state: 'queued', kind: 'reparse' }, flags: ['undated', 'not_understood', 'reparse_pending'] })], next_after: null } },
+    });
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Not understood: nginx could read none of the lines');
+    expect(row).toHaveTextContent('reparse queued');
+  });
 });

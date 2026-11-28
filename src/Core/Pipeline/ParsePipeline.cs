@@ -12,7 +12,14 @@ namespace Urlog.Core.Pipeline;
 /// <param name="Options">Per-file source options (<see cref="ParseContext.Options"/>), for example <c>nginx.log_format</c>.</param>
 public sealed record FileIdentity(ulong CaseId, ulong HostId, ulong FileId, uint ParseGeneration, string DefaultHost, TimeSpan TimeZoneHint = default, int YearHint = 1970, IReadOnlyDictionary<string, string>? Options = null, DateTime? FileTime = null);
 
-public sealed record PipelineResult(long Rows, long Rejects, int Chunks, long Bytes, int ForcedSplits, TimeSpan Elapsed);
+public sealed record PipelineResult(long Rows, long Rejects, int Chunks, long Bytes, int ForcedSplits, TimeSpan Elapsed)
+{
+    /// <summary>The rejects by the reason the source gave; they add up to <see cref="Rejects"/>. Empty when nothing was rejected.</summary>
+    public IReadOnlyDictionary<string, long> RejectReasons { get; init; } = new Dictionary<string, long>();
+
+    /// <summary>Rows dated from the file's own time because no time was read from the line or from a line before it.</summary>
+    public long TimeFromFileRows { get; init; }
+}
 
 /// <summary>A parser or the reader failed; the whole file is re-parsed after <c>DELETE WHERE file_id</c> (no chunk resume by design).</summary>
 public sealed class PipelineException : Exception
@@ -126,14 +133,21 @@ public sealed class ParsePipeline
         cancellationToken.ThrowIfCancellationRequested();
         await sink.CompleteAsync(cancellationToken).ConfigureAwait(false);
 
-        long rows = 0, rejects = 0;
+        long rows = 0, rejects = 0, timeFromFile = 0;
+        var reasons = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var p in parsers)
         {
             rows += p.Result.Rows;
             rejects += p.Result.Rejects;
+            timeFromFile += p.Result.Context.TimeFromFileRows;
+            p.Result.Context.AddRejectReasonsTo(reasons);
         }
 
-        return new PipelineResult(rows, rejects, readerStats.Chunks, readerStats.Bytes, readerStats.ForcedSplits, stopwatch.Elapsed);
+        return new PipelineResult(rows, rejects, readerStats.Chunks, readerStats.Bytes, readerStats.ForcedSplits, stopwatch.Elapsed)
+        {
+            RejectReasons = reasons,
+            TimeFromFileRows = timeFromFile,
+        };
     }
 
     private static async Task Quiet(Task task)
@@ -238,7 +252,7 @@ public sealed class ParsePipeline
 
             writer.Flush();
             writer.Close();
-            return new ParserStats(writer.RowsCommitted, ctx.Rejects);
+            return new ParserStats(writer.RowsCommitted, ctx.Rejects, ctx);
         }
         catch (Exception e)
         {
@@ -301,5 +315,5 @@ public sealed class ParsePipeline
         public int ForcedSplits { get; set; }
     }
 
-    private readonly record struct ParserStats(long Rows, long Rejects);
+    private readonly record struct ParserStats(long Rows, long Rejects, ParseContext Context);
 }

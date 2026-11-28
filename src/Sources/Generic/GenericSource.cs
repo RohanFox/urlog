@@ -65,7 +65,7 @@ public sealed class GenericSource : ILogSource
             if (pieces == 1 && !continues && !cut)
             {
                 state.Open = false;
-                Write(line, record.FileOffset, state, batch, default);
+                Write(line, record.FileOffset, state, ctx, batch, default);
                 continue;
             }
 
@@ -76,7 +76,7 @@ public sealed class GenericSource : ILogSource
             for (var piece = 1; piece <= pieces; piece++)
             {
                 var length = piece == pieces ? line.Length - position : PieceBytes;
-                Write(line.Slice(position, length), record.FileOffset + position, state, batch, new LinePart(firstOffset, before + piece, total));
+                Write(line.Slice(position, length), record.FileOffset + position, state, ctx, batch, new LinePart(firstOffset, before + piece, total));
                 position += length;
             }
 
@@ -90,7 +90,7 @@ public sealed class GenericSource : ILogSource
     /// <param name="Total">The number of pieces, or 0 while the line is still being read.</param>
     private readonly record struct LinePart(long FirstOffset, int Part, int Total);
 
-    private static void Write(ReadOnlySpan<byte> record, long fileOffset, FileState state, IBatchWriter batch, LinePart part)
+    private static void Write(ReadOnlySpan<byte> record, long fileOffset, FileState state, ParseContext ctx, IBatchWriter batch, LinePart part)
     {
         batch.AppendUInt64(EventColumn.FileOffset, (ulong)fileOffset);
         if (part.Part > 0)
@@ -125,6 +125,7 @@ public sealed class GenericSource : ILogSource
         {
             batch.AppendTimestamp(fileTime);
             batch.AppendExtra("timestamp.source"u8, "file"u8);
+            ctx.CountTimeFromFile();
         }
         else
         {

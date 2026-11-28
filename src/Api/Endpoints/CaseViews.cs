@@ -84,16 +84,20 @@ internal static class CaseViews
         Flag(flags, "control_bytes", isLog && file.DetectedControlBytes);
         Flag(flags, "reparse_pending", !applied);
         Flag(flags, "seen_elsewhere", file.SeenPaths is { Length: > 0 });
+        Flag(flags, ParseQuality.NotUnderstoodFlag, parsed && ParseQuality.NotUnderstood(file.RowCount, file.RejectCount));
+        Flag(flags, ParseQuality.RejectsHighFlag, parsed && ParseQuality.RejectsHigh(file.RowCount, file.RejectCount));
+        Flag(flags, ParseQuality.TimeFromFileFlag, parsed && ParseQuality.TimeFromFile(file.RowCount, file.TimeFromFileRows));
 
         return new FileResponse(
             file.Id, file.ParentFileId, file.RootFileId, file.ArchivePath, file.OriginalName, file.Sha256, file.Size, file.HashOfStoredBytes,
             file.Source, file.Uploader, Utc(file.ReceivedAt)!.Value, file.State, file.State == FileState.Quarantined,
             host is null ? null : new FileHostResponse(host.Id, host.Name, file.HostInferred, file.HostRule),
             file.Timezone, new FileYearResponse(file.YearHint, file.YearGiven, file.YearAssumed), file.Encoding, file.Compression,
-            new FileDetectionResponse(file.DetectedKind, file.DetectedSource, file.DetectedConfidence, file.DetectedLayout, file.DetectedFormat, stale),
+            new FileDetectionResponse(file.DetectedKind, file.DetectedSource, file.DetectedConfidence, Band(file.Detection), file.DetectedLayout, file.DetectedFormat, stale),
             file.OverrideSource is null && own.Count == 0 ? null : new FileOverrideResponse(file.OverrideSource, own.Count == 0 ? null : own),
             new FileEffectiveResponse(SourceRules.EffectiveSource(file), effective, from),
             parsed ? file.ParseGeneration : 0, parsed ? file.RowCount : 0, parsed ? file.RejectCount : 0,
+            parsed ? Reasons(file.RejectReasons) : null, parsed ? file.TimeFromFileRows : null,
             new FileSpanResponse(Utc(file.TsMin), Utc(file.TsMax), file.UndatedRows, file.FutureRows),
             parsed && file.HistogramGeneration == file.ParseGeneration,
             flags, JobRef(job), applied, file.SettingsVersion);
@@ -146,6 +150,14 @@ internal static class CaseViews
             return null;
         }
     }
+
+    /// <summary>The band of the stored detection record (<c>confident</c>, <c>probable</c>, <c>fallback</c>, <c>none</c>); null without a record.</summary>
+    private static string? Band(string? detection) =>
+        Json(detection) is { ValueKind: JsonValueKind.Object } record && record.TryGetProperty("band", out var band) && band.ValueKind == JsonValueKind.String ? band.GetString() : null;
+
+    /// <summary>A list and not an object: the reason is a value the rows carry, and the names of an object are rewritten on the way out.</summary>
+    private static List<RejectReasonResponse>? Reasons(string? stored) =>
+        ParseQuality.Reasons(stored)?.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Select(p => new RejectReasonResponse(p.Key, p.Value)).ToList();
 
     private static void Flag(List<string> flags, string name, bool set)
     {

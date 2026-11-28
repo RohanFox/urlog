@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Link } from 'react-router';
 import type { DashboardJobResponse, FileResponse, JobResponse } from '../api/schema.gen';
 import { bytes, number, percent } from '../app/format';
+import { format, UNDATED } from '../search/urlState';
 import { Button, Tag } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { flagName, formatReason } from './flags';
@@ -50,7 +52,120 @@ function Hash({ value, name }: { value: string; name: string }) {
   );
 }
 
-function State({ file, running, failed, asText }: { file: FileResponse; running: DashboardJobResponse | undefined; failed: JobResponse | undefined; asText: AsText | undefined }) {
+/** A share in whole percent, rounded down: 99.6 % rejected is not "100 %". A part that rounds to nothing is "under 1 %". */
+function share(part: number, whole: number): string {
+  const floor = whole <= 0 ? 0 : Math.floor((part * 100) / whole);
+  return floor === 0 && part > 0 ? 'under 1 %' : `${floor} %`;
+}
+
+/** The reasons of a parse's rejects with their counts, the most frequent first, as the server lists them. */
+function reasons(file: FileResponse): string {
+  const list = file.reject_reasons ?? [];
+  return list.length === 0 ? '' : ` (${list.map((r) => `${r.reason}: ${number(r.rows)}`).join(', ')})`;
+}
+
+/**
+ * Which time a row carries when none was read from its line. The server keeps the time of the stored file:
+ * for an upload through this interface that is when it was uploaded, for a member of an archive and for a
+ * file read from a disk it is the modification time the file came with.
+ */
+function fileTimeName(file: FileResponse): string {
+  return file.source === 'web' && file.parent_file_id === null ? 'the time the file was uploaded' : 'the modification time the file came with';
+}
+
+/**
+ * The search for the lines of a file its source rejected. They carry no time, so the range is the one that
+ * holds the events without a usable time.
+ */
+function rejectedLines(caseId: number, file: FileResponse): string {
+  return `/cases/${caseId}/search${format({ q: `file.id=${file.id} reject_reason=*`, ...UNDATED, tz: undefined, cols: [], sel: undefined })}`;
+}
+
+/**
+ * What a committed parse says about how well the file was read, when it says anything: the source understood
+ * few of its lines, it rejected many, or the rows carry the file's time and none of their own. The file is
+ * parsed all the same, and this stands where the tick would.
+ */
+function Quality({ caseId, file, override, sources }: { caseId: number; file: FileResponse; override: Override | undefined; sources: readonly string[] }) {
+  const notUnderstood = file.flags.includes('not_understood');
+  const rejectsHigh = file.flags.includes('rejects_high');
+  const fromFile = file.flags.includes('time_from_file');
+  const source = file.effective.source;
+  return (
+    <span className={notUnderstood ? 'file-state err-text' : 'file-state warn-text'}>
+      <Icon name={notUnderstood ? 'alert' : 'info'} />
+      <span className="file-quality">
+        {notUnderstood ? (
+          <>
+            Not understood: <span className="mono">{source}</span> could read {file.rejects >= file.rows ? 'none' : share(file.rows - file.rejects, file.rows)} of the lines{reasons(file)}. They are kept as plain lines without a time.
+          </>
+        ) : rejectsHigh ? (
+          <>
+            Parsed, {share(file.rejects, file.rows)} of lines not understood{reasons(file)}
+          </>
+        ) : (
+          'Parsed'
+        )}
+        {fromFile ? (
+          <span className="file-reason">
+            No time was read from {share(file.time_from_file_rows ?? 0, file.rows)} of its lines: those rows carry {fileTimeName(file)}
+          </span>
+        ) : null}
+        <span className="file-reason file-offers">
+          {notUnderstood || rejectsHigh ? <Link to={rejectedLines(caseId, file)}>Show the rejected lines</Link> : null}
+          {override === undefined ? null : <Offers file={file} override={override} sources={sources} asText={(notUnderstood || rejectsHigh) && source !== 'generic'} />}
+        </span>
+        {file.reparse === null ? null : <span className="sub"> · {file.reparse.kind} {file.reparse.state}</span>}
+      </span>
+    </span>
+  );
+}
+
+/** What a read-write member can do about such a file: each is an override, recorded, and parses the file again. */
+function Offers({ file, override, sources, asText }: { file: FileResponse; override: Override; sources: readonly string[]; asText: boolean }) {
+  const others = sources.filter((s) => s !== file.effective.source && !(asText && s === 'generic'));
+  const [chosen, setChosen] = useState('');
+  const busy = override.pending !== undefined;
+  return (
+    <>
+      {asText ? (
+        <Button small busy={override.pending === file.id} disabled={busy} aria-label={`Parse ${file.original_name} as text`} onClick={() => { override.run(file, 'generic'); }}>
+          Parse as text
+        </Button>
+      ) : null}
+      {others.length === 0 ? null : (
+        <>
+          <select
+            className="input"
+            aria-label={`Another source for ${file.original_name}`}
+            value={chosen}
+            disabled={busy}
+            onChange={(event) => {
+              setChosen(event.target.value);
+            }}
+          >
+            <option value="">Choose another source</option>
+            {others.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {chosen === '' ? null : (
+            <Button small busy={override.pending === file.id} disabled={busy} aria-label={`Parse ${file.original_name} as ${chosen}`} onClick={() => { override.run(file, chosen); }}>
+              Parse as {chosen}
+            </Button>
+          )}
+        </>
+      )}
+      {override.failed?.id === file.id ? <span className="err-text"> {override.failed.reason}</span> : null}
+    </>
+  );
+}
+
+const QUALITY = ['not_understood', 'rejects_high', 'time_from_file'];
+
+function State({ caseId, file, running, failed, override, sources }: { caseId: number; file: FileResponse; running: DashboardJobResponse | undefined; failed: JobResponse | undefined; override: Override | undefined; sources: readonly string[] }) {
   if (running !== undefined) {
     const share = percent(running.bytes_read, running.bytes_total);
     return (
@@ -62,6 +177,9 @@ function State({ file, running, failed, asText }: { file: FileResponse; running:
       </span>
     );
   }
+  if (file.state === 'parsed' && file.flags.some((flag) => QUALITY.includes(flag))) {
+    return <Quality caseId={caseId} file={file} override={override} sources={sources} />;
+  }
   const trouble = TROUBLE.has(file.state);
   return (
     <span className={trouble ? 'file-state err-text' : 'file-state'}>
@@ -72,12 +190,12 @@ function State({ file, running, failed, asText }: { file: FileResponse; running:
         {file.state === 'artifact' ? (
           <>
             <span className="file-reason">{formatReason(file.detection.format)}</span>
-            {asText === undefined ? null : (
+            {override === undefined ? null : (
               <span className="file-reason">
-                <Button small busy={asText.pending === file.id} disabled={asText.pending !== undefined} aria-label={`Parse ${file.original_name} as text`} onClick={() => { asText.run(file); }}>
+                <Button small busy={override.pending === file.id} disabled={override.pending !== undefined} aria-label={`Parse ${file.original_name} as text`} onClick={() => { override.run(file, 'generic'); }}>
                   Parse as text
                 </Button>
-                {asText.failed?.id === file.id ? <span className="err-text"> {asText.failed.reason}</span> : null}
+                {override.failed?.id === file.id ? <span className="err-text"> {override.failed.reason}</span> : null}
               </span>
             )}
           </>
@@ -99,17 +217,23 @@ function Flags({ flags }: { flags: FileResponse['flags'] }) {
   );
 }
 
-/** The action that sends a file kept as "not a log" to the parser as text: one call, a person's decision. */
-export interface AsText {
-  run: (file: FileResponse) => void;
+/**
+ * The action that names a source for a file: "this is text" for a file kept as "not a log", or another source
+ * for a file its own did not understand. One call, a person's decision.
+ */
+export interface Override {
+  run: (file: FileResponse, source: string) => void;
   /** The file whose request is on its way. */
   pending: number | undefined;
   failed: { id: number; reason: string } | undefined;
 }
 
 interface Props {
+  caseId: number;
   /** Absent for a reader who may not change the case, and for a case that takes no changes. */
-  asText?: AsText | undefined;
+  override?: Override | undefined;
+  /** The sources an override may name. */
+  sources: readonly string[];
   files: readonly FileResponse[];
   /** The jobs that run, by file. */
   running: ReadonlyMap<number, DashboardJobResponse>;
@@ -118,7 +242,7 @@ interface Props {
 }
 
 /** The evidence files of a case, in the order they were recorded. */
-export function FilesTable({ files, running, failed, asText }: Props) {
+export function FilesTable({ caseId, files, running, failed, override, sources }: Props) {
   return (
     <div className="table-wrap">
       <table className="table files-table">
@@ -137,7 +261,7 @@ export function FilesTable({ files, running, failed, asText }: Props) {
         </thead>
         <tbody>
           {files.map((file) => (
-            <tr key={file.id} className={TROUBLE.has(file.state) ? 'row-err' : file.flags.length > 0 ? 'row-warn' : undefined}>
+            <tr key={file.id} className={TROUBLE.has(file.state) || file.flags.includes('not_understood') ? 'row-err' : file.flags.length > 0 ? 'row-warn' : undefined}>
               <td className="file-name c-name">
                 <span className="mono ellipsis cut" title={file.archive_path ?? file.original_name}>
                   {file.archive_path ?? file.original_name}
@@ -157,6 +281,7 @@ export function FilesTable({ files, running, failed, asText }: Props) {
                 {file.effective.source !== '' ? file.effective.source : <span className="muted">{file.detection.kind ?? 'not detected'}</span>}
                 {file.detection.layout === null ? '' : ` ${file.detection.layout}`}
                 {file.detection.confidence === null ? null : <span className="muted num"> {Math.round(file.detection.confidence * 100)}%</span>}
+                {file.detection.band === 'probable' ? <> <Tag>probable</Tag></> : null}
                 {file.override === null ? null : <> <Tag>override</Tag></>}
               </td>
               <td className="fit right num">{bytes(file.size)}</td>
@@ -164,7 +289,7 @@ export function FilesTable({ files, running, failed, asText }: Props) {
                 <Hash value={file.sha256} name={file.original_name} />
               </td>
               <td className="fit">
-                <State file={file} running={running.get(file.id)} failed={failed.get(file.id)} asText={asText} />
+                <State caseId={caseId} file={file} running={running.get(file.id)} failed={failed.get(file.id)} override={override} sources={sources} />
               </td>
               <td className="fit right num">{number(file.rows)}</td>
               <td className="fit right num">{number(file.rejects)}</td>

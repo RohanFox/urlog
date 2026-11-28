@@ -126,6 +126,6 @@ public static class DashboardEndpoints
             SpanResponse.Of(@case), CaseViews.Statistics(stats), files, ingest,
             [.. hosts.Select(h => CaseViews.Host(h, totals.GetValueOrDefault(h.Id)))],
             loose is null ? null : new HostResponse(0, string.Empty, "UTC", true, null, null, loose.Files, loose.Rows, loose.Rejects, CaseViews.Utc(loose.TsMin), CaseViews.Utc(loose.TsMax), 0),
-            null, null);
+            null, null, rules.SourceIds);
     }
 }

@@ -108,10 +108,11 @@ export function CaseEvidence() {
     });
   }, [recorded, caseId, queries]);
 
-  // "This is text": a person names the generic source for a file the detector kept as not a log. The server
-  // records the decision beside what the detector found and queues the parse.
-  const asText = useMutation({
-    mutationFn: (file: FileResponse) => call('SetCaseFileOverride', { params: { caseId, fileId: file.id }, body: { source: 'generic' }, ifMatch: file.version }),
+  // A person names a source for a file: "this is text" for one the detector kept as not a log, or another
+  // source for one its own did not understand. The server records the decision beside what the detector found
+  // and queues the parse.
+  const override = useMutation({
+    mutationFn: ({ file, source }: { file: FileResponse; source: string }) => call('SetCaseFileOverride', { params: { caseId, fileId: file.id }, body: { source }, ifMatch: file.version }),
     onSettled: () => Promise.all([queries.invalidateQueries({ queryKey: ['dashboard', caseId] }), queries.invalidateQueries({ queryKey: ['files', caseId] })]),
   });
 
@@ -285,17 +286,19 @@ export function CaseEvidence() {
             ) : (
               <>
                 <FilesTable
+                  caseId={caseId}
                   files={list}
                   running={running}
                   failed={failed}
-                  asText={
+                  sources={data.sources}
+                  override={
                     mayUpload && active
                       ? {
-                          run: (file) => {
-                            asText.mutate(file);
+                          run: (file, source) => {
+                            override.mutate({ file, source });
                           },
-                          pending: asText.isPending ? asText.variables.id : undefined,
-                          failed: asText.isError ? { id: asText.variables.id, reason: asText.error instanceof ApiError && !asText.error.offline ? asText.error.message : 'The server did not answer.' } : undefined,
+                          pending: override.isPending ? override.variables.file.id : undefined,
+                          failed: override.isError ? { id: override.variables.file.id, reason: override.error instanceof ApiError && !override.error.offline ? override.error.message : 'The server did not answer.' } : undefined,
                         }
                       : undefined
                   }

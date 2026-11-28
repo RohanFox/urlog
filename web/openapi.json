@@ -2650,7 +2650,8 @@
           "hosts",
           "unassigned",
           "usage",
-          "usage_unavailable"
+          "usage_unavailable",
+          "sources"
         ],
         "type": "object",
         "properties": {
@@ -2700,6 +2701,12 @@
               "null",
               "string"
             ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -3021,6 +3028,7 @@
           "kind",
           "source",
           "confidence",
+          "band",
           "layout",
           "format",
           "stale"
@@ -3051,6 +3059,12 @@
               "string"
             ],
             "format": "float"
+          },
+          "band": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "layout": {
             "type": [
@@ -3209,6 +3223,8 @@
           "parse_generation",
           "rows",
           "rejects",
+          "reject_reasons",
+          "time_from_file_rows",
           "span",
           "stored_histogram",
           "flags",
@@ -3346,6 +3362,24 @@
           "rejects": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "reject_reasons": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RejectReasonResponse"
+            }
+          },
+          "time_from_file_rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
               "integer",
               "string"
             ],
@@ -3855,6 +3889,26 @@
           "rw",
           "ro"
         ]
+      },
+      "RejectReasonResponse": {
+        "required": [
+          "reason",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "SessionResponse": {
         "required": [

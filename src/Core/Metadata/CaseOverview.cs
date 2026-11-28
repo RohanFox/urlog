@@ -60,6 +60,7 @@ public static class CaseOverview
     [
         "unassigned", "host_inferred", "quarantined", "input_truncated", "spans_dst", "undated", "future_dated",
         "year_assumed", "detection_stale", "reparse_pending", "no_stored_histogram", "control_bytes",
+        ParseQuality.NotUnderstoodFlag, ParseQuality.RejectsHighFlag, ParseQuality.TimeFromFileFlag,
     ];
 
     public static async Task<CaseOverviewData> ReadAsync(MetadataDb db, long caseId, string registryKey, CancellationToken cancellationToken = default)
@@ -69,6 +70,11 @@ public static class CaseOverview
         // adds up; nothing of a record crosses into this process but the sums of its group.
         var generic = FormatDetector.GenericSourceId;
         var unknownBinary = FormatDetector.UnknownBinary;
+        // The thresholds of ParseQuality, as the store compares them.
+        const int notUnderstood = ParseQuality.NotUnderstoodPercent;
+        const int rejectsHigh = ParseQuality.RejectsHighPercent;
+        const long rejectsHighRows = ParseQuality.RejectsHighMinRows;
+        const int timeFromFile = ParseQuality.TimeFromFilePercent;
         var groups = await db.Files.AsNoTracking().Where(f => f.CaseId == caseId)
             .GroupBy(f => new { f.HostId, f.State, f.DetectedKind })
             .Select(g => new
@@ -97,6 +103,9 @@ public static class CaseOverview
                 ControlBytes = g.Sum(f => f.DetectedControlBytes ? 1 : 0),
                 Pending = g.Sum(f => (f.ParsedSettingsVersion ?? 1) != f.SettingsVersion ? 1 : 0),
                 NoHistogram = g.Sum(f => f.HistogramGeneration == null || f.HistogramGeneration != f.ParseGeneration ? 1 : 0),
+                NotUnderstood = g.Sum(f => f.RowCount > 0 && f.RejectCount * 100 >= f.RowCount * notUnderstood ? 1 : 0),
+                RejectsHigh = g.Sum(f => f.RejectCount >= rejectsHighRows && f.RejectCount * 100 >= f.RowCount * rejectsHigh && f.RejectCount * 100 < f.RowCount * notUnderstood ? 1 : 0),
+                TimeFromFile = g.Sum(f => f.TimeFromFileRows != null && f.RowCount > 0 && f.TimeFromFileRows * 100 >= f.RowCount * timeFromFile ? 1 : 0),
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -160,6 +169,9 @@ public static class CaseOverview
             flags["reparse_pending"] += parsed ? g.Pending : 0;
             flags["no_stored_histogram"] += parsed ? g.NoHistogram : 0;
             flags["control_bytes"] += parses ? g.ControlBytes : 0;
+            flags[ParseQuality.NotUnderstoodFlag] += parsed ? g.NotUnderstood : 0;
+            flags[ParseQuality.RejectsHighFlag] += parsed ? g.RejectsHigh : 0;
+            flags[ParseQuality.TimeFromFileFlag] += parsed ? g.TimeFromFile : 0;
         }
 
         var jobs = await db.Jobs.AsNoTracking().Where(j => j.CaseId == caseId).GroupBy(j => j.State).Select(g => new { State = g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);

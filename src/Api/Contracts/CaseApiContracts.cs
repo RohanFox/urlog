@@ -43,13 +43,20 @@ public sealed record FileHostResponse(long Id, string Name, bool Inferred, strin
 
 public sealed record FileYearResponse(int? Value, bool Given, bool Assumed);
 
-/// <summary>What the detector took the file for. Never changed by an override; <c>stale</c> when a newer detector could send the file to a parser.</summary>
-public sealed record FileDetectionResponse(FileKind? Kind, string? Source, float? Confidence, string? Layout, string? Format, bool Stale);
+/// <summary>
+/// What the detector took the file for. Never changed by an override; <c>stale</c> when a newer detector could send
+/// the file to a parser. <c>band</c> is how sure it was: <c>confident</c>, <c>probable</c> (a score from 0.5 up to
+/// 0.8, or two sources at 0.8), <c>fallback</c> (no source claimed the text) or <c>none</c>.
+/// </summary>
+public sealed record FileDetectionResponse(FileKind? Kind, string? Source, float? Confidence, string? Band, string? Layout, string? Format, bool Stale);
 
 public sealed record FileOverrideResponse(string? Source, IReadOnlyDictionary<string, string>? Options);
 
 /// <summary>What the next parse uses, and for each option whether it is the file's own (<c>file</c>) or its host's default (<c>host</c>).</summary>
 public sealed record FileEffectiveResponse(string Source, IReadOnlyDictionary<string, string> Options, IReadOnlyDictionary<string, string> OptionsFrom);
+
+/// <summary>The rows of a parse a source rejected for one reason. <c>reason</c> is the text the rows carry in <c>reject_reason</c>.</summary>
+public sealed record RejectReasonResponse(string Reason, long Rows);
 
 public sealed record FileSpanResponse(DateTimeOffset? From, DateTimeOffset? To, long UndatedEvents, long FutureEvents);
 
@@ -59,13 +66,17 @@ public sealed record JobRefResponse(long JobId, JobState State, JobKind Kind);
 /// A file record. <c>rows</c>, <c>rejects</c>, <c>span</c> and <c>parse_generation</c> describe the committed
 /// parse, which is what a search reads; <c>reparse</c> is the job that will replace it, and
 /// <c>settings_applied</c> is false while the committed parse was made under settings that have since changed.
+/// <c>reject_reasons</c> are the rejects of that parse by the reason its source gave, the most frequent first, and
+/// <c>time_from_file_rows</c> its rows dated from the file's own time; both are null for a parse committed before
+/// they were kept. The flags <c>not_understood</c>, <c>rejects_high</c> and <c>time_from_file</c> are derived from
+/// these counts on every read.
 /// </summary>
 public sealed record FileResponse(
     long Id, long? ParentFileId, long? RootFileId, string? ArchivePath, string OriginalName, string Sha256, long Size, bool HashOfStoredBytes,
     FileSource Source, string Uploader, DateTimeOffset ReceivedAt, FileState State, bool Quarantined,
     FileHostResponse? Host, string? Timezone, FileYearResponse Year, string Encoding, string? Compression,
     FileDetectionResponse Detection, FileOverrideResponse? Override, FileEffectiveResponse Effective,
-    int ParseGeneration, long Rows, long Rejects, FileSpanResponse Span, bool StoredHistogram,
+    int ParseGeneration, long Rows, long Rejects, IReadOnlyList<RejectReasonResponse>? RejectReasons, long? TimeFromFileRows, FileSpanResponse Span, bool StoredHistogram,
     IReadOnlyList<string> Flags, JobRefResponse? Reparse, bool SettingsApplied, int Version);
 
 /// <summary>One file with everything its record holds: the whole detection record, every other place its bytes were seen, its jobs.</summary>
@@ -112,11 +123,13 @@ public sealed record DashboardUsageResponse(long RecordedBytes, long IntakeBytes
 /// <summary>
 /// The case dashboard: counts and hosts, no file list (the files route pages it). <c>files.rows</c> and
 /// <c>files.rejects</c> are the sums of the file records. <c>usage</c> is null when it could not be measured,
-/// and <c>usage_unavailable</c> says why.
+/// and <c>usage_unavailable</c> says why. <c>sources</c> are the ids of the sources this build can parse a file
+/// with, in the order they are registered: what an override may name.
 /// </summary>
 public sealed record DashboardResponse(
     DashboardCaseResponse Case, SpanResponse Span, StatisticsStateResponse Statistics, DashboardFilesResponse Files,
-    DashboardIngestResponse Ingest, IReadOnlyList<HostResponse> Hosts, HostResponse? Unassigned, DashboardUsageResponse? Usage, string? UsageUnavailable);
+    DashboardIngestResponse Ingest, IReadOnlyList<HostResponse> Hosts, HostResponse? Unassigned, DashboardUsageResponse? Usage, string? UsageUnavailable,
+    IReadOnlyList<string> Sources);
 
 /// <summary>A user's own change of password.</summary>
 public sealed record ChangePasswordRequest

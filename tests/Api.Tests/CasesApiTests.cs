@@ -792,6 +792,59 @@ public sealed class CasesApiTests(ITestOutputHelper output)
     /// One case of alice's with bob (rw) and carol (ro) as members, dave as a stranger and two administrators; two
     /// hosts; one file that is parsed and belongs to the first host, and one that waits for its parse.
     /// </summary>
+    [Fact]
+    public async Task AFileThatWasMostlyRejectedOrNotDatedSaysSoAndTheDashboardCountsIt()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await scene.Factory.RunNextJobAsync(); // the seeded b.log: 10 rows, 1 reject, by a caller that counted no reasons
+        await scene.Factory.AddFileAsync(1, "site.log", "ccccc", f =>
+        {
+            f.DetectedConfidence = 0.6f;
+            f.Detection = "{\"kind\":\"log\",\"source\":\"nginx\",\"band\":\"probable\"}";
+        });
+        await scene.Factory.RunNextJobAsync(rows: 3000, rejects: 3000, reasons: new Dictionary<string, long> { ["no layout fits"] = 3000 }, timeFromFile: 0);
+        await scene.Factory.AddFileAsync(1, "mostly.log", "ddddd");
+        await scene.Factory.RunNextJobAsync(rows: 20_000, rejects: 400, reasons: new Dictionary<string, long> { ["bad timestamp"] = 380, ["no request"] = 20 }, timeFromFile: 0);
+        await scene.Factory.AddFileAsync(1, "notime.log", "eeeee", f => f.DetectedSource = "generic");
+        await scene.Factory.RunNextJobAsync(rows: 40, rejects: 0, reasons: new Dictionary<string, long>(), timeFromFile: 40);
+        await scene.Factory.AddFileAsync(1, "waiting.log", "fffff");
+
+        using (var list = await Json(await scene.Carol.GetAsync("/api/v1/cases/1/files")))
+        {
+            var files = list.RootElement.GetProperty("files").EnumerateArray().ToDictionary(f => f.GetProperty("original_name").GetString()!);
+            string[] Quality(string name) => [.. files[name].GetProperty("flags").EnumerateArray().Select(f => f.GetString()!).Where(f => f is "not_understood" or "rejects_high" or "time_from_file")];
+
+            // One reject in ten rows is under the least count; a parse without the counts carries nulls and no flag.
+            Assert.Empty(Quality("b.log"));
+            Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (files["b.log"].GetProperty("reject_reasons").ValueKind, files["b.log"].GetProperty("time_from_file_rows").ValueKind));
+
+            Assert.Equal(["not_understood"], Quality("site.log"));
+            Assert.Equal(("parsed", 3000L, 3000L), (files["site.log"].GetProperty("state").GetString(), files["site.log"].GetProperty("rows").GetInt64(), files["site.log"].GetProperty("rejects").GetInt64()));
+            // The reason is the text the rows carry, spaces and all: it is what a search for them names.
+            Assert.Equal(("no layout fits", 3000L), (files["site.log"].GetProperty("reject_reasons")[0].GetProperty("reason").GetString(), files["site.log"].GetProperty("reject_reasons")[0].GetProperty("rows").GetInt64()));
+            Assert.Equal("probable", files["site.log"].GetProperty("detection").GetProperty("band").GetString());
+
+            Assert.Equal(["rejects_high"], Quality("mostly.log"));
+            Assert.Equal(["bad timestamp", "no request"], files["mostly.log"].GetProperty("reject_reasons").EnumerateArray().Select(p => p.GetProperty("reason").GetString()).ToArray());
+            // A record made before the band was shown has no detection record to read it from.
+            Assert.Equal(JsonValueKind.Null, files["mostly.log"].GetProperty("detection").GetProperty("band").ValueKind);
+
+            Assert.Equal(["time_from_file"], Quality("notime.log"));
+            Assert.Equal(40, files["notime.log"].GetProperty("time_from_file_rows").GetInt64());
+            Assert.Equal(0, files["notime.log"].GetProperty("reject_reasons").GetArrayLength());
+
+            // A file that is not parsed has no counts of a parse and none of the three flags.
+            Assert.Empty(Quality("waiting.log"));
+            Assert.Equal(JsonValueKind.Null, files["waiting.log"].GetProperty("reject_reasons").ValueKind);
+        }
+
+        using var dashboard = await Json(await scene.Carol.GetAsync("/api/v1/cases/1/dashboard"));
+        var flags = dashboard.RootElement.GetProperty("files").GetProperty("flags");
+        Assert.Equal((1, 1, 1), (flags.GetProperty("not_understood").GetInt32(), flags.GetProperty("rejects_high").GetInt32(), flags.GetProperty("time_from_file").GetInt32()));
+        // What an override may name, for the page's choice of another source.
+        Assert.Equal(["generic", "nginx", "syslog"], dashboard.RootElement.GetProperty("sources").EnumerateArray().Select(s => s.GetString()).Order(StringComparer.Ordinal).ToArray());
+    }
+
     private sealed class Scene : IAsyncDisposable
     {
         private Scene(ApiFactory factory)

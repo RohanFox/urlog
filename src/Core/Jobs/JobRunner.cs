@@ -663,7 +663,7 @@ public sealed class JobRunner
 
             var counts = new JobCounts(progress.ChunksRead, progress.ChunksParsed, result.Rows, result.Rejects, result.Bytes);
             var spansDst = source.Info.NaiveTimestamps && tsMin is { } first && tsMax is { } last && IntakeHints.SpansTransition(zone, first, last);
-            var outcome = new JobOutcome(inputEnd, tsMin, tsMax, spansDst, undated, future, HistogramFilled: histogramFilled);
+            var outcome = new JobOutcome(inputEnd, tsMin, tsMax, spansDst, undated, future, HistogramFilled: histogramFilled, RejectReasons: result.RejectReasons, TimeFromFileRows: result.TimeFromFileRows);
             await TerminalAsync(job.Id, db => JobOperations.CompleteAsync(db, _store.Audit, job.Id, worker, counts, outcome, _store.Clock, CancellationToken.None)).ConfigureAwait(false);
             try
             {

@@ -22,7 +22,11 @@ public static class Fixtures
     /// Parses <paramref name="path"/> through <see cref="ParsePipeline"/> (compression and encoding detected from the
     /// head, as intake does), small chunks so the file spans several, and returns the rows ordered by file offset.
     /// </summary>
-    public static async Task<List<ParsedRow>> ParseFileAsync(ILogSource source, string path, int chunkBytes = 4096, int parallelism = 2, IReadOnlyDictionary<string, string>? options = null, TimeSpan timeZoneHint = default, int yearHint = 1970, DateTime? fileTime = null)
+    public static async Task<List<ParsedRow>> ParseFileAsync(ILogSource source, string path, int chunkBytes = 4096, int parallelism = 2, IReadOnlyDictionary<string, string>? options = null, TimeSpan timeZoneHint = default, int yearHint = 1970, DateTime? fileTime = null) =>
+        (await ParseFileWithResultAsync(source, path, chunkBytes, parallelism, options, timeZoneHint, yearHint, fileTime)).Rows;
+
+    /// <summary>As <see cref="ParseFileAsync"/>, with what the pipeline counted.</summary>
+    public static async Task<(List<ParsedRow> Rows, PipelineResult Result)> ParseFileWithResultAsync(ILogSource source, string path, int chunkBytes = 4096, int parallelism = 2, IReadOnlyDictionary<string, string>? options = null, TimeSpan timeZoneHint = default, int yearHint = 1970, DateTime? fileTime = null)
     {
         var raw = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
         var compression = InputDecoding.DetectCompression(raw);
@@ -42,7 +46,7 @@ public static class Fixtures
         var identity = new FileIdentity(CaseId: 1, HostId: 1, FileId: 1, ParseGeneration: 1, DefaultHost: "web-01", TimeZoneHint: timeZoneHint, YearHint: yearHint, Options: options, FileTime: fileTime);
 
         using var stream = InputDecoding.OpenDecoded(new MemoryStream(raw), compression, encoding);
-        await pipeline.RunAsync(stream, source, identity, sink, TestContext.Current.CancellationToken);
+        var result = await pipeline.RunAsync(stream, source, identity, sink, TestContext.Current.CancellationToken);
 
         var rows = new List<ParsedRow>();
         foreach (var batch in sink.Batches)
@@ -55,7 +59,7 @@ public static class Fixtures
 
         sink.ReturnAll();
         rows.Sort((a, b) => a.FileOffset.CompareTo(b.FileOffset));
-        return rows;
+        return (rows, result);
     }
 
     /// <summary>
