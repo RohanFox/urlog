@@ -73,7 +73,7 @@ public static class Fixtures
         var buffers = new PipelineBuffers(pipelineOptions);
         var sink = new CollectingBatchSink();
         var writer = new EventBatchWriter(buffers.Batches, sink);
-        var ctx = new ParseContext { CaseId = 1, HostId = 1, FileId = 1, DefaultHost = Encoding.UTF8.GetBytes(defaultHost), Options = options, TimeZoneHint = timeZoneHint, YearHint = yearHint, FileTime = fileTime };
+        var ctx = new ParseContext { CaseId = 1, HostId = 1, FileId = 1, DefaultHost = Encoding.UTF8.GetBytes(defaultHost), Options = options, TimeZoneHint = timeZoneHint, YearHint = yearHint, FileTime = fileTime, InFileOrder = source.Info.Stateful };
         writer.Bind(ctx);
 
         var offset = 0;

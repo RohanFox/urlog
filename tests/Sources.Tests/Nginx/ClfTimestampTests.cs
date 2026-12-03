@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using Urlog.Sources.Nginx;
+using Urlog.Core.Sources;
 
 namespace Urlog.Sources.Tests.Nginx;
 

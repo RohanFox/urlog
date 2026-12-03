@@ -36,7 +36,7 @@ public sealed class NginxSource : ILogSource, ISniffDetail
 
     private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
-    public SourceInfo Info { get; } = new("nginx", ["nginx-access", "apache-combined", "apache-common"], "nginx / Apache access log (combined, common, ingress-nginx, custom log_format)", 2);
+    public SourceInfo Info { get; } = new("nginx", ["nginx-access", "apache-combined", "apache-common"], "nginx / Apache access log (combined, common, ingress-nginx, custom log_format)", 3);
 
     public Framing Framing => Framing.Line;
 

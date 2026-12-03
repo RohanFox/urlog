@@ -13,6 +13,7 @@ namespace Urlog.Core.Sources;
 public sealed class ParseContext
 {
     private static readonly byte[] RejectReasonKey = "reject_reason"u8.ToArray();
+    private static readonly byte[] TimestampSourceKey = "timestamp.source"u8.ToArray();
 
     /// <summary>Distinct reject reasons one context counts by name.</summary>
     public const int MaxRejectReasons = 16;
@@ -26,6 +27,8 @@ public sealed class ParseContext
     private int _lastReason;
     private long _otherRejects;
     private IBatchWriter? _batch;
+    private long _rejectTime;
+    private bool _hasRejectTime;
 
     public ulong CaseId { get; init; }
 
@@ -43,6 +46,13 @@ public sealed class ParseContext
 
     /// <summary>Year for timestamps without one (RFC 3164). Never guess from the clock.</summary>
     public int YearHint { get; init; } = 1970;
+
+    /// <summary>
+    /// True when this context gets every chunk of the file, in file order: core sets it for a
+    /// <see cref="SourceInfo.Stateful"/> source and for no other. Only then may a row take something from the
+    /// record before it without depending on where the chunks were cut or which thread parsed them.
+    /// </summary>
+    public bool InFileOrder { get; init; }
 
     /// <summary>
     /// The file's own time as intake recorded it (UTC): its modification time on the box it was read from, or an
@@ -116,10 +126,34 @@ public sealed class ParseContext
     /// <summary>
     /// Writes <paramref name="record"/> as a raw row in the current batch (raw = the bytes, message = the whole of raw, host
     /// defaulted, <c>extras['reject_reason']</c> = <paramref name="reason"/>) and counts it. Use a <c>u8</c> literal for the reason.
+    /// <para>
+    /// The row is dated as a line of the generic source is (<see cref="FallbackTimestamps"/>, ADR 0005): a time
+    /// read from the record is its <c>ts</c>, with <c>extras['timestamp.source']</c> = <c>reject</c>. A time
+    /// without a zone takes <see cref="TimeZoneHint"/>, a BSD syslog time without a year takes
+    /// <see cref="YearHint"/> as it stands. A record without a time keeps the default <c>ts</c>, except where
+    /// the file is read in order (<see cref="InFileOrder"/>): there it takes the time of the last rejected record
+    /// before it that had one, with <c>previous</c>. So the time never depends on how the file was cut into
+    /// chunks or on the order they were parsed in.
+    /// </para>
     /// </summary>
     public void Reject(ReadOnlySpan<byte> record, long fileOffset, ReadOnlySpan<byte> reason)
     {
         var batch = _batch ?? throw new InvalidOperationException("ParseContext is not bound to a batch writer");
+        // The first record of a chunk that continues a cut record is the middle of a line: a time in it is not the line's.
+        var middle = ChunkContinuesSplit && fileOffset == ChunkFileOffset;
+        if (!middle && FallbackTimestamps.TryFind(record, (long)TimeZoneHint.TotalMilliseconds, YearHint, out var unixMilliseconds))
+        {
+            _rejectTime = unixMilliseconds;
+            _hasRejectTime = true;
+            batch.AppendTimestamp(unixMilliseconds);
+            batch.AppendExtra(TimestampSourceKey, "reject"u8);
+        }
+        else if (InFileOrder && _hasRejectTime)
+        {
+            batch.AppendTimestamp(_rejectTime);
+            batch.AppendExtra(TimestampSourceKey, "previous"u8);
+        }
+
         batch.AppendUInt64(EventColumn.FileOffset, (ulong)fileOffset);
         batch.AppendString(EventColumn.Raw, record);
         batch.AppendMessage(0, record.Length);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import type { DashboardJobResponse, FileResponse, JobResponse } from '../api/schema.gen';
 import { bytes, number, percent } from '../app/format';
-import { format, UNDATED } from '../search/urlState';
+import { END_OF_TIME, format, UNDATED } from '../search/urlState';
 import { Button, Tag } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { flagName, formatReason } from './flags';
@@ -74,11 +74,20 @@ function fileTimeName(file: FileResponse): string {
 }
 
 /**
- * The search for the lines of a file its source rejected. They carry no time, so the range is the one that
- * holds the events without a usable time.
+ * The search for the lines of a file its source rejected. A rejected line carries the time read from it, or
+ * none, so the range runs from the events without a usable time to the end.
  */
 function rejectedLines(caseId: number, file: FileResponse): string {
-  return `/cases/${caseId}/search${format({ q: `file.id=${file.id} reject_reason=*`, ...UNDATED, tz: undefined, cols: [], sel: undefined })}`;
+  return `/cases/${caseId}/search${format({ q: `file.id=${file.id} reject_reason=*`, from: UNDATED.from, to: END_OF_TIME, tz: undefined, cols: [], sel: undefined })}`;
+}
+
+/**
+ * True when no rejected line of the committed parse carries a time. That is every parse made before rejected
+ * lines were dated, and a later parse whose rejected lines hold no time. The record does not say which version
+ * of the source parsed a file, so the page tells from the counts.
+ */
+function rejectsUndated(file: FileResponse): boolean {
+  return file.rejects > 0 && file.span.undated_events >= file.rejects;
 }
 
 /**
@@ -97,7 +106,7 @@ function Quality({ caseId, file, override, sources }: { caseId: number; file: Fi
       <span className="file-quality">
         {notUnderstood ? (
           <>
-            Not understood: <span className="mono">{source}</span> could read {file.rejects >= file.rows ? 'none' : share(file.rows - file.rejects, file.rows)} of the lines{reasons(file)}. They are kept as plain lines without a time.
+            Not understood: <span className="mono">{source}</span> could read {file.rejects >= file.rows ? 'none' : share(file.rows - file.rejects, file.rows)} of the lines{reasons(file)}. {rejectsUndated(file) ? 'They are kept as plain lines without a time.' : 'They are kept as plain lines, each with the time read from it where it has one.'}
           </>
         ) : rejectsHigh ? (
           <>
@@ -115,6 +124,9 @@ function Quality({ caseId, file, override, sources }: { caseId: number; file: Fi
           {notUnderstood || rejectsHigh ? <Link to={rejectedLines(caseId, file)}>Show the rejected lines</Link> : null}
           {override === undefined ? null : <Offers file={file} override={override} sources={sources} asText={(notUnderstood || rejectsHigh) && source !== 'generic'} />}
         </span>
+        {(notUnderstood || rejectsHigh) && rejectsUndated(file) && file.reparse === null ? (
+          <span className="file-reason">If an older version of <span className="mono">{source}</span> parsed this file, a new parse reads the time of each rejected line that has one.</span>
+        ) : null}
         {file.reparse === null ? null : <span className="sub"> · {file.reparse.kind} {file.reparse.state}</span>}
       </span>
     </span>

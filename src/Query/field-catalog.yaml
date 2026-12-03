@@ -298,7 +298,7 @@ fields:
   - name: timestamp.source
     extra: timestamp.source
     type: extra
-    description: Where the time of a generic row came from when its line carries none (previous, file, none)
+    description: Where the time of a row came from when no parser read it (a generic line without one - previous, file, none; a rejected line - reject, previous)
     aliases: [ts_source]
   - name: line.first_offset
     extra: line.first_offset

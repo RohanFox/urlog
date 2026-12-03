@@ -13,6 +13,7 @@
                     "Urlog.Bench.Benches.Insert.*(BlockSize: 500000)",
                     "Urlog.Bench.Benches.InsertNative.*Writers: 6)",
                     "Urlog.Bench.Benches.TokeniseGeneric.*",
+                    "Urlog.Bench.Benches.TokeniseRejected.*",
                     "Urlog.Bench.Benches.DetectFormat.*",
                     "Urlog.Bench.Benches.DecodeGzip.*"
                 ],

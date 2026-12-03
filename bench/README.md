@@ -10,6 +10,7 @@ Three fixed-seed, 1 GiB files, generated on first use in about 5 s each by `benc
 | File | Shape | Lines | Mean B/line | Oddities (5 %) |
 |---|---|---|---|---|
 | `nginx-1g.log` | combined log | ~4.8 M | ~223 | IPv6 client, 1-4 KB user agent, quotes in the request, missing fields |
+| `nginx-site-1g.log` | the lines of `nginx-1g.log` with a two-letter code between the address and the first dash: a site's own layout that no built-in fits, so the nginx source rejects every line | ~4.7 M | ~226 | as `nginx-1g.log` |
 | `syslog-1g.log` | 88 % RFC 3164, 12 % RFC 5424 | ~7.8 M | ~137 | no PRI, non-ASCII, 1-2 KB message, escaped quotes in structured data, IPv6, CRLF |
 | `generic-1g.log` | mixed application-log lines: ISO 8601 with and without a zone, bracketed BSD, CLF inside a line, epoch at the start or behind a key | ~11.8 M | ~91 | no oddity class; 31 % of lines carry no timestamp (stack-trace frames, continuation lines) and 0.8 % are blank. The sidecar's `Counts` holds the lines per kind |
 
@@ -24,6 +25,7 @@ of an 8 MiB sample per generator: if that test fails, every baseline number is v
 | `DiskRead` | sequential 1 MB reads of the 1 GiB nginx fixture (GlobalSetup reads it once to warm the page cache) | no | no: hardware attribution only, see below |
 | `TokeniseNginx`, `TokeniseSyslog` | the whole 1 GiB fixture from memory, 64 MB newline-aligned chunks, single thread, through `IBatchWriter` into a `NullBatchWriter` | no | yes (both run the real sources) |
 | `TokeniseGeneric` | the same on the generic fixture through `GenericSource`, a fresh parse context per op | no | no: reported, `ungated` (the generic source is outside the SLO) |
+| `TokeniseRejected` | the same on `nginx-site-1g.log` through `NginxSource`: no built-in layout fits a line, so every line is rejected and dated by the fallback timestamp finder | no | no: reported, `ungated` (the reject path is outside the SLO) |
 | `DetectFormat` | the detector on one sample (first 64 KB, last 4 KB) with every registered source; `Case` = `nginx`, `syslog`, `unclaimed-text` (every source reads its lines and refuses them), `utf16-syslog`, `signature` | no | no: reported, `ungated`. Its syslog case measured 145.9 and 118.6 µs in two runs of the same code, so a 10 % gate on it would measure the mode. The 50 ms budget per file is a test (`DetectorCorpusTests`) |
 | `Insert` | one pre-built block of `BlockSize` rows (100k / 250k / 500k) into the pinned `events` schema through the driver: `Tcp` = columnar blocks over native TCP + LZ4, `Http` = RowBinary over HTTP + LZ4, same block (ADR 0002's two transports, kept for the record) | yes | yes |
 | `InsertNative` | **the real insert path**: 2 M rows of real `EventBatch`es of `BatchRows` rows (100k / 250k / 500k, parsed once from the nginx fixture by `NginxSource`) through `NativeInserter` with `Writers` = 4 or 6 into the pinned schema with the text index, LZ4, 500k rows per INSERT; one op ends when every INSERT is acknowledged | yes | yes for 4 writers (the SLO configuration, compared on `Min`); 6 writers is ungated and reported for the curve |
@@ -33,7 +35,9 @@ of an 8 MiB sample per generator: if that test fails, every baseline number is v
 `TokeniseNginx` and `EndToEnd` run the real `NginxSource` (1,273 MB/s, 5.7 M rows/s, 0 B/row on this box);
 `TokeniseSyslog` runs the real `SyslogSource` (1,390 MB/s, 10.1 M rows/s, 0 B/row).
 `TokeniseGeneric` runs the real `GenericSource`: 754 MB/s, 8.2 M rows/s, 0 B/row (256 B per file) on this box, with
-the timestamp regex on every line. `DetectFormat` measured 0.11 to 0.15 ms per file for the text cases and 0.16 µs
+the timestamp regex on every line. `TokeniseRejected` runs the real `NginxSource` on lines none of its layouts
+fits: 467 MB/s, 2.07 M rows/s, 0 B/row, each line tried against the built-in layouts, rejected and
+dated by the same regex. `DetectFormat` measured 0.11 to 0.15 ms per file for the text cases and 0.16 µs
 for a file decided by its signature, against a budget of 50 ms. Before them both ran
 `bench/Stub/StubSource.cs`, an `ILogSource` that frames lines, walks the delimiters with `SearchValues` (zero
 allocation) and writes each line as `raw`/`message` with constant typed columns; it stays as the harness's own

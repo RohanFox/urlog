@@ -44,6 +44,31 @@ public sealed class NginxOnGeneratedFixtureTests : IDisposable
     }
 
     [Fact]
+    public void EveryLineOfTheSiteLayoutFixtureIsRejectedWithATimeWithoutAllocating()
+    {
+        var meta = FixtureStore.Generate(Path.Combine(_dir, "nginx-site.log"), new NginxGen(FixtureStore.NginxSeed, siteToken: true), SampleBytes);
+        var data = File.ReadAllBytes(meta.Path);
+        var source = new NginxSource();
+        var writer = new NullBatchWriter();
+        var ctx = InMemoryChunks.Context("web-01", writer);
+
+        InMemoryChunks.Parse(source, data, ctx, writer, maxChunk: 100_000); // warm: JIT, first chunk, the finder's regex
+        Assert.Equal(meta.Lines, writer.Rows);
+        Assert.Equal(meta.Lines, ctx.Rejects);
+        var reasons = new Dictionary<string, long>(StringComparer.Ordinal);
+        ctx.AddRejectReasonsTo(reasons);
+        Assert.Equal(new Dictionary<string, long> { ["no layout fits"] = meta.Lines }, reasons);
+        // The reason and the mark of a time that was read, on every row.
+        Assert.Equal(meta.Lines * 2, writer.Extras);
+        Assert.Equal(meta.Bytes - meta.Lines, writer.RawBytes);
+
+        var allocated = AllocationProbe.Least(_ => InMemoryChunks.Parse(source, data, ctx, writer, maxChunk: 100_000));
+
+        Assert.Equal(meta.Lines * (1 + AllocationProbe.Passes), ctx.Rejects);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
     public void GeneratedFixtureRowsCarryTheTypedColumns()
     {
         var meta = FixtureStore.Generate(Path.Combine(_dir, "nginx.log"), new NginxGen(FixtureStore.NginxSeed), 64 << 10);

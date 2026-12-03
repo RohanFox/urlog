@@ -6,7 +6,7 @@ namespace Urlog.Sources.Generic;
 
 /// <summary>
 /// The fallback for text no other source claims (design record, "Format detection"): one event per non-blank line,
-/// <c>message</c> = <c>raw</c> = the line, a best-effort timestamp (<see cref="GenericTimestamps"/>). Nothing is
+/// <c>message</c> = <c>raw</c> = the line, a best-effort timestamp (<see cref="FallbackTimestamps"/>). Nothing is
 /// rejected, so a file is never lost for want of a parser, and it can be parsed again when one exists.
 /// <para>
 /// A line with no timestamp takes the last one found before it in the file, so a stack trace sorts with the event
@@ -110,7 +110,7 @@ public sealed class GenericSource : ILogSource
         }
 
         // A piece after the first is the middle of a line: what looks like a time inside it is not the line's.
-        if (part.Part <= 1 && GenericTimestamps.TryFind(record, state.ZoneOffsetMilliseconds, state.Years, out var unixMilliseconds))
+        if (part.Part <= 1 && FallbackTimestamps.TryFind(record, state.ZoneOffsetMilliseconds, state.Years, out var unixMilliseconds))
         {
             state.Last = unixMilliseconds;
             state.HasLast = true;

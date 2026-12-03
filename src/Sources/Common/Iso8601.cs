@@ -1,3 +1,5 @@
+using Urlog.Core.Sources;
+
 namespace Urlog.Sources.Common;
 
 /// <summary>
@@ -118,7 +120,7 @@ public static class Iso8601
             return false;
         }
 
-        var seconds = (Urlog.Sources.Nginx.ClfTimestamp.DaysFromCivil(year, month, day) * 86_400L) + (hour * 3600L) + (minute * 60L) + second + offsetSeconds;
+        var seconds = (ClfTimestamp.DaysFromCivil(year, month, day) * 86_400L) + (hour * 3600L) + (minute * 60L) + second + offsetSeconds;
         unixMilliseconds = (seconds * 1000) + millis;
         return true;
     }

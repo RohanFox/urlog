@@ -3,6 +3,11 @@ namespace Urlog.Bench.Fixtures;
 /// <summary>
 /// nginx/Apache combined log format, about 200 B per line, fixed seed. 5 % of lines carry an oddity:
 /// an IPv6 client, a 1 to 4 KB user agent, quotes inside the request, or missing fields.
+/// <para>
+/// With <c>siteToken</c> every line carries a two-letter code between the address and the first dash, the layout
+/// of a site's own that no built-in fits, so the nginx source rejects every line. The code comes from the line
+/// number and never from the generator's random sequence, so the rest of each line is the combined fixture's.
+/// </para>
 /// </summary>
 public sealed class NginxGen : LineGenerator
 {
@@ -17,6 +22,7 @@ public sealed class NginxGen : LineGenerator
     private static readonly byte[][] Users = Pools.Render(Pools.Users);
     private static readonly byte[][] UserAgents = Pools.Render(Pools.UserAgents);
     private static readonly byte[][] Referers = Pools.Render(Pools.Referers);
+    private static readonly byte[][] SiteTokens = Pools.Render(["RO", "DE", "US", "FR", "NL", "PL", "ES", "IT"]);
     private static readonly byte[] LongUaToken = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "u8.ToArray();
 
     private readonly Xoshiro256 _rng;
@@ -25,16 +31,19 @@ public sealed class NginxGen : LineGenerator
     private readonly byte[][] _paths;
     private DateTime _ts = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    public NginxGen(ulong seed)
+    private readonly bool _siteToken;
+
+    public NginxGen(ulong seed, bool siteToken = false)
     {
         Seed = seed;
+        _siteToken = siteToken;
         _rng = new Xoshiro256(seed);
         _ipv4 = Pools.Ipv4Pool(_rng, 20_000);
         _ipv6 = Pools.Ipv6Pool(_rng, 2_000);
         _paths = Pools.PathPool(_rng, 5_000);
     }
 
-    public override string Name => "nginx-combined";
+    public override string Name => _siteToken ? "nginx-site" : "nginx-combined";
 
     public override int Version => 1;
 
@@ -50,6 +59,12 @@ public sealed class NginxGen : LineGenerator
 
         // client ip
         sink.Write(oddity == 0 ? _ipv6[_rng.Next(_ipv6.Length)] : _ipv4[_rng.NextSkewed(_ipv4.Length)]);
+        if (_siteToken)
+        {
+            sink.WriteByte((byte)' ');
+            sink.Write(SiteTokens[(int)(Lines % SiteTokens.Length)]);
+        }
+
         sink.Write(" - "u8);
 
         // remote user

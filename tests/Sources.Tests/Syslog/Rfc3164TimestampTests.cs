@@ -1,5 +1,5 @@
 using System.Text;
-using Urlog.Sources.Syslog;
+using Urlog.Core.Sources;
 
 namespace Urlog.Sources.Tests.Syslog;
 

@@ -1,9 +1,9 @@
-namespace Urlog.Sources.Nginx;
+namespace Urlog.Core.Sources;
 
 /// <summary>
 /// The Common Log Format timestamp, <c>dd/Mon/yyyy:HH:MM:SS +/-zzzz</c> (the 26 bytes between <c>[</c> and <c>]</c>),
 /// to UTC milliseconds since the Unix epoch, hand-rolled and allocation-free. The format carries its own offset,
-/// so <see cref="Urlog.Core.Sources.ParseContext.TimeZoneHint"/> does not apply. Second 60 (a leap second as
+/// so <see cref="ParseContext.TimeZoneHint"/> does not apply. Second 60 (a leap second as
 /// logged by a kernel that steps) rolls into the next minute, which keeps the result monotonic and deterministic.
 /// Validation is strict: month name, day within the month, hour/minute/second/offset ranges; anything else is a
 /// reject for the caller, never an exception.
@@ -60,7 +60,7 @@ public static class ClfTimestamp
     }
 
     /// <summary>Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's days_from_civil).</summary>
-    internal static long DaysFromCivil(int year, int month, int day)
+    public static long DaysFromCivil(int year, int month, int day)
     {
         year -= month <= 2 ? 1 : 0;
         var era = (year >= 0 ? year : year - 399) / 400;

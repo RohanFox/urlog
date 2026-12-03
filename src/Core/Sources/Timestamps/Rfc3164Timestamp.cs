@@ -1,6 +1,4 @@
-using Urlog.Sources.Nginx;
-
-namespace Urlog.Sources.Syslog;
+namespace Urlog.Core.Sources;
 
 /// <summary>
 /// The BSD syslog timestamp, <c>Mmm dd HH:MM:SS</c>, as RFC 3164 describes it and as the wild writes it: the day
@@ -8,8 +6,8 @@ namespace Urlog.Sources.Syslog;
 /// (<c>00:00:00.123</c>); an optional four-digit year between the day and the time (<c>Mar  1 2026 00:00:00</c>,
 /// some appliances); a Cisco clock marker before the month (<c>*Mar  1 00:00:00.123:</c>, the <c>*</c> or <c>.</c>
 /// meaning "clock not synchronised") and its colon after the seconds. The result is naive: the caller supplies the
-/// year (<see cref="Urlog.Core.Sources.ParseContext.YearHint"/>, tracked across the file) and the offset
-/// (<see cref="Urlog.Core.Sources.ParseContext.TimeZoneHint"/>). Second 60 rolls into the next minute, as
+/// year (<see cref="ParseContext.YearHint"/>, tracked across the file) and the offset
+/// (<see cref="ParseContext.TimeZoneHint"/>). Second 60 rolls into the next minute, as
 /// <see cref="ClfTimestamp"/> does. Allocation-free; a mismatch is a false result, never an exception.
 /// </summary>
 public static class Rfc3164Timestamp

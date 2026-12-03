@@ -226,6 +226,7 @@ public sealed class ParsePipeline
             YearHint = file.YearHint,
             Options = file.Options,
             FileTime = file.FileTime,
+            InFileOrder = source.Info.Stateful,
         };
         writer.Bind(ctx);
         Chunk? current = null;

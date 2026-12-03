@@ -291,10 +291,10 @@ describe('the evidence page of a case', () => {
     expect(fine).not.toHaveTextContent('probable');
     expect(fine).not.toHaveTextContent('confident');
 
-    // The rejected lines carry no time, so the search for them asks for the range that holds such events.
+    // A rejected line carries the time read from it, or none: the search for them asks for both ranges in one.
     expect(within(row).getByRole('link', { name: 'Show the rejected lines' })).toHaveAttribute(
       'href',
-      '/cases/7/search?q=file.id%3D21+reject_reason%3D*&from=1970-01-01T00%3A00%3A00Z&to=1980-01-01T00%3A00%3A00Z',
+      '/cases/7/search?q=file.id%3D21+reject_reason%3D*&from=1970-01-01T00%3A00%3A00Z&to=9999-12-31T23%3A59%3A59Z',
     );
 
     // The count is among the things to look at; a flag that counts nothing is not listed.
@@ -404,13 +404,33 @@ describe('the evidence page of a case', () => {
     expect(await within(row).findByText('file 21 was changed by someone else: read it again')).toBeInTheDocument();
   });
 
+  it('says of rejected lines that carry a time that they do, and of those without one what a new parse would read', async () => {
+    const dated = site({ id: 22, original_name: 'dated.log', span: { from: '2026-03-01T00:00:00Z', to: '2026-03-02T00:00:00Z', undated_events: 0, future_events: 0 }, flags: ['not_understood'] });
+    const server = open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site(), dated], next_after: null } },
+    });
+    // No rejected line of this parse has a time: an older version stored them so, and the page offers no button for it.
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('They are kept as plain lines without a time.');
+    expect(row).toHaveTextContent('If an older version of nginx parsed this file, a new parse reads the time of each rejected line that has one.');
+    expect(within(row).queryByRole('button', { name: /again/ })).toBeNull();
+    // A parse whose rejected lines carry their time says that, and nothing about another parse.
+    const fresh = (await screen.findByText('dated.log')).closest('tr') as HTMLElement;
+    expect(fresh).toHaveTextContent('They are kept as plain lines, each with the time read from it where it has one.');
+    expect(fresh).not.toHaveTextContent('If an older version');
+    expect(server.sent.filter((s) => s.method === 'POST')).toHaveLength(0);
+  });
+
   it('keeps the file as it is shown while the parse a person asked for waits', async () => {
     open({
       'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
-      [`GET ${FILES}`]: { status: 200, body: { files: [site({ reparse: { job_id: 40, state: 'queued', kind: 'reparse' }, flags: ['undated', 'not_understood', 'reparse_pending'] })], next_after: null } },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site({ reparse: { job_id: 40, state: 'queued', kind: 'reparse' }, flags: ['undated', 'not_understood'] })], next_after: null } },
     });
     const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('Not understood: nginx could read none of the lines');
     expect(row).toHaveTextContent('reparse queued');
+    // A parse waits already: the page does not speak of another.
+    expect(row).not.toHaveTextContent('If an older version');
   });
 });

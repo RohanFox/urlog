@@ -33,6 +33,29 @@ public sealed class NginxSiteLayoutTests
     }
 
     [Fact]
+    public async Task EveryRejectedLineCarriesTheTimeBetweenItsBrackets()
+    {
+        // Small chunks on two threads and one chunk on one thread: the rows are the same.
+        var rows = await Fixtures.ParseFileAsync(new NginxSource(), Sample);
+        var once = await Fixtures.ParseFileAsync(new NginxSource(), Sample, chunkBytes: 1 << 20, parallelism: 1);
+
+        Assert.Equal(61, rows.Count);
+        Assert.Equal(once, rows);
+        foreach (var row in rows)
+        {
+            // Read here with the Common Log Format reader alone, so the finder is not checked against itself.
+            var open = row.RawBytes.Span.IndexOf((byte)'[');
+            Assert.True(ClfTimestamp.TryParse(row.RawBytes.Span.Slice(open + 1, ClfTimestamp.Length), out var unixMilliseconds));
+            Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture), row.Ts);
+            Assert.Equal("reject", row.Extras["timestamp.source"]);
+        }
+
+        // 00:00:00 +0200 on the first line, one second apart, 00:01:00 +0200 on the last, which is cut.
+        Assert.Equal("2026-02-28T22:00:00.000Z", rows[0].Ts);
+        Assert.Equal("2026-02-28T22:01:00.000Z", rows[^1].Ts);
+    }
+
+    [Fact]
     public async Task TheDetectorTakesTheFileForNginxWithAnUnknownLayout()
     {
         var bytes = await File.ReadAllBytesAsync(Sample, TestContext.Current.CancellationToken);

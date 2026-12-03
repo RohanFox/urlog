@@ -221,7 +221,7 @@ test('a file its source read badly says so in place of the tick, is counted, and
 
   // Every line rejected: the file is parsed, and what stands in its row is what the source made of it.
   const site = fileRow(page, 'site.log');
-  await expect(site).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300). They are kept as plain lines without a time.', { timeout: 60_000 });
+  await expect(site).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300). They are kept as plain lines, each with the time read from it where it has one.', { timeout: 60_000 });
   await expect(site).toContainText('probable');
   const tick = 'path[d="M5 12.5 10 17.5 19 7.5"]';
   await expect(site.locator(tick)).toHaveCount(0);
@@ -243,7 +243,7 @@ test('a file its source read badly says so in place of the tick, is counted, and
   await expect(fileRow(page, 'blob.dat')).toContainText('those rows carry the time the file was uploaded');
   await expect(overview).toContainText('time from the file 2');
 
-  // The rejected lines of the one file, all of them: they have no time, and the link asks for the range that holds such events.
+  // The rejected lines of the one file, all of them, each with the time read from it: the link asks for every time there is.
   await site.getByRole('link', { name: 'Show the rejected lines' }).click();
   await expect(page.getByRole('region', { name: 'Events' })).toContainText('GET /site/', { timeout: 30_000 });
   await expect(page.getByRole('region', { name: 'Events' })).toContainText(/of 300 events/);

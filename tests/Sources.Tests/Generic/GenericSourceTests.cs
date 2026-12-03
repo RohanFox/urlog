@@ -271,7 +271,7 @@ public sealed class GenericSourceTests
     [InlineData("\"ts\":\"1772366400\"", 0, "2026-03-01T12:00:00.000Z")]
     public void ATimestampIsFound(string line, int zoneMinutes, string expectedUtc)
     {
-        Assert.True(GenericTimestamps.TryFind(Encoding.UTF8.GetBytes(line), zoneMinutes * 60_000L, new YearTracker(2026), out var ms));
+        Assert.True(FallbackTimestamps.TryFind(Encoding.UTF8.GetBytes(line), zoneMinutes * 60_000L, new YearTracker(2026), out var ms));
         Assert.Equal(expectedUtc, DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -292,7 +292,7 @@ public sealed class GenericSourceTests
     [InlineData("2026-03-01 a date alone")]
     public void WhatIsNotATimestampIsNotFound(string line)
     {
-        Assert.False(GenericTimestamps.TryFind(Encoding.UTF8.GetBytes(line), 0, new YearTracker(2026), out _));
+        Assert.False(FallbackTimestamps.TryFind(Encoding.UTF8.GetBytes(line), 0, new YearTracker(2026), out _));
     }
 
     [Fact]
