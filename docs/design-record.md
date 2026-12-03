@@ -407,7 +407,7 @@ interface ILogSource {
 
 **Testing contract.** Every registered source runs against `Fixtures/<source>/{sample.log, expected.jsonl}` for correctness and against a ≥50 MB benchmark fixture for throughput. A source below 50 MB/s/core fails CI unless marked `[Tier(Slow)]`, which excludes it from the SLO but still ships.
 
-**Versioning.** `Schema` is versioned; a change bumps the plugin version and core migrates the ClickHouse table by adding a nullable column. Existing columns never change meaning.
+**Versioning.** `Schema` is versioned; a change bumps the plugin version and core migrates the ClickHouse table by adding a nullable column. Existing columns never change meaning. A source's own version (`SourceInfo.Version`) goes up with every change to the rows it writes for the same bytes, whether the change is in the source or in what core does with its records. `fixtures/source-outputs.tsv` records, per fixture of every registered source, the version, a hash of the fixture and a hash of the rows written for it; a test fails when a fixture's rows change under the same version, and the explicit test that writes the record refuses to write it then. A version never goes down.
 
 **v1 sources.** syslog RFC 3164/5424, Postfix (sub-parser), journald export, Windows EVTX (Security, System, Sysmon; multi-Computer fan-out), nginx and Apache access + error, IIS W3C, JSON lines, CSV with header, `generic` (alias `raw`). Regex is permitted only in the fallback timestamp finder, which reads the time of a line no parser understood: every line of the `generic` source and every record another source rejected (ADR 0005). Both are outside the SLO, and no tokeniser of a source uses a regex.
 

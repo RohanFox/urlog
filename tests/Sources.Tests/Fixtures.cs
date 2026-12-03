@@ -28,6 +28,121 @@ public static class Fixtures
     /// <summary>As <see cref="ParseFileAsync"/>, with what the pipeline counted.</summary>
     public static async Task<(List<ParsedRow> Rows, PipelineResult Result)> ParseFileWithResultAsync(ILogSource source, string path, int chunkBytes = 4096, int parallelism = 2, IReadOnlyDictionary<string, string>? options = null, TimeSpan timeZoneHint = default, int yearHint = 1970, DateTime? fileTime = null)
     {
+        var (sink, result) = await RunPipelineAsync(source, path, chunkBytes, parallelism, options, timeZoneHint, yearHint, fileTime);
+        var rows = new List<ParsedRow>();
+        foreach (var batch in sink.Batches)
+        {
+            for (var i = 0; i < batch.RowCount; i++)
+            {
+                rows.Add(ParsedRow.From(batch, i));
+            }
+        }
+
+        sink.ReturnAll();
+        rows.Sort((a, b) => a.FileOffset.CompareTo(b.FileOffset));
+        return (rows, result);
+    }
+
+    /// <summary>
+    /// SHA-256 over everything <paramref name="source"/> writes for the file at <paramref name="path"/>: every column
+    /// a source can set, of every row, in file order. Two parses that would store the same rows give the same value.
+    /// </summary>
+    public static async Task<string> OutputDigestAsync(ILogSource source, string path, IReadOnlyDictionary<string, string>? options = null, TimeSpan timeZoneHint = default, int yearHint = 1970, DateTime? fileTime = null)
+    {
+        var (sink, _) = await RunPipelineAsync(source, path, 4096, 2, options, timeZoneHint, yearHint, fileTime);
+        var rows = new List<(ulong Offset, byte[] Bytes)>();
+        var buffer = new MemoryStream();
+        foreach (var batch in sink.Batches)
+        {
+            for (var i = 0; i < batch.RowCount; i++)
+            {
+                buffer.SetLength(0);
+                WriteRow(buffer, batch, i);
+                rows.Add((batch.FileOffset[i], buffer.ToArray()));
+            }
+        }
+
+        sink.ReturnAll();
+        rows.Sort((a, b) => a.Offset != b.Offset ? a.Offset.CompareTo(b.Offset) : a.Bytes.AsSpan().SequenceCompareTo(b.Bytes));
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var (_, bytes) in rows)
+        {
+            hash.AppendData(bytes);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
+    // One row as bytes no other row can produce: each value with its column's name and its length in front.
+    private static void WriteRow(MemoryStream to, EventBatch batch, int i)
+    {
+        foreach (var column in EventColumns.All)
+        {
+            // The identity of the file is core's and the same for every row of a parse.
+            if (column is EventColumn.CaseId or EventColumn.HostId or EventColumn.FileId or EventColumn.ParseGeneration)
+            {
+                continue;
+            }
+
+            if (column == EventColumn.Extras)
+            {
+                var from = i == 0 ? 0 : batch.ExtrasOffsets[i - 1];
+                for (var k = from; k < batch.ExtrasOffsets[i]; k++)
+                {
+                    Value(to, "extras.key", batch.ExtrasKeys.Row(k));
+                    Value(to, "extras.value", batch.ExtrasValues.Row(k));
+                }
+
+                continue;
+            }
+
+            var name = EventColumns.Name(column);
+            if (EventColumns.IsString(column))
+            {
+                Value(to, name, batch.Strings(column).Row(i));
+                continue;
+            }
+
+            switch (column)
+            {
+                case EventColumn.SourceIp:
+                    Value(to, name, batch.SourceIp.AsSpan(i * 16, 16));
+                    break;
+                case EventColumn.DestinationIp:
+                    Value(to, name, batch.DestinationIp.AsSpan(i * 16, 16));
+                    break;
+                default:
+                    Value(to, name, Encoding.ASCII.GetBytes(Number(batch, column, i).ToString(CultureInfo.InvariantCulture)));
+                    break;
+            }
+        }
+
+        to.WriteByte((byte)'\n');
+
+        static void Value(MemoryStream to, string name, ReadOnlySpan<byte> value)
+        {
+            to.Write(Encoding.ASCII.GetBytes(name + " " + value.Length.ToString(CultureInfo.InvariantCulture) + ":"));
+            to.Write(value);
+            to.WriteByte(0x1F);
+        }
+
+        // A column added to the table has no case here and fails the digest until it gets one.
+        static decimal Number(EventBatch batch, EventColumn column, int i) => column switch
+        {
+            EventColumn.FileOffset => batch.FileOffset[i],
+            EventColumn.Ts => batch.Ts[i],
+            EventColumn.EventCode => batch.EventCode[i],
+            EventColumn.HttpStatus => batch.HttpStatus[i],
+            EventColumn.MsgOff => batch.MsgOff[i],
+            EventColumn.MsgLen => batch.MsgLen[i],
+            EventColumn.HttpResponseBodyBytes => batch.HttpResponseBodyBytes[i],
+            EventColumn.ProcessPid => batch.ProcessPid[i],
+            _ => throw new NotSupportedException($"the output digest does not read the column {EventColumns.Name(column)}"),
+        };
+    }
+
+    private static async Task<(CollectingBatchSink Sink, PipelineResult Result)> RunPipelineAsync(ILogSource source, string path, int chunkBytes, int parallelism, IReadOnlyDictionary<string, string>? options, TimeSpan timeZoneHint, int yearHint, DateTime? fileTime)
+    {
         var raw = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
         var compression = InputDecoding.DetectCompression(raw);
         var encoding = InputDecoding.DetectEncoding(raw, out _);
@@ -47,19 +162,7 @@ public static class Fixtures
 
         using var stream = InputDecoding.OpenDecoded(new MemoryStream(raw), compression, encoding);
         var result = await pipeline.RunAsync(stream, source, identity, sink, TestContext.Current.CancellationToken);
-
-        var rows = new List<ParsedRow>();
-        foreach (var batch in sink.Batches)
-        {
-            for (var i = 0; i < batch.RowCount; i++)
-            {
-                rows.Add(ParsedRow.From(batch, i));
-            }
-        }
-
-        sink.ReturnAll();
-        rows.Sort((a, b) => a.FileOffset.CompareTo(b.FileOffset));
-        return (rows, result);
+        return (sink, result);
     }
 
     /// <summary>
