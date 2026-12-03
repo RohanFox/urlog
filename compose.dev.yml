@@ -68,6 +68,8 @@ services:
 
   # A third store, for an instance someone keeps running to look at (tools/web-e2e.ps1 -Keep). It has its own
   # name and ports, so a test run, which starts and removes the scratch store above, leaves it alone.
+  # It holds what someone is working on, so it comes back after a restart of Docker or of the machine, like the
+  # development store; the scratch store does not.
   clickhouse-kept:
     profiles: ["kept"]
     image: clickhouse/clickhouse-server:26.8.36.3
@@ -92,6 +94,7 @@ services:
       timeout: 3s
       retries: 30
       start_period: 5s
+    restart: unless-stopped
 
 volumes:
   clickhouse-data:

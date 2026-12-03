@@ -16,7 +16,8 @@
 
   -Store kept: the same for a second store with its own container (urlog-clickhouse-kept, profile "kept",
   native port 19001, HTTP port 18124), for an instance that stays up while test runs start and remove the
-  first one. -Down removes the store named by -Store.
+  first one. It has the restart policy of the development store (unless-stopped), so it is back after a restart
+  of Docker or of the machine; the scratch store stays down. -Down removes the store named by -Store.
 
   -Down: removes the container and what it held. The metadata file is left; with its store gone it pairs with
   nothing, so delete it, or let the next run start from a new file.
