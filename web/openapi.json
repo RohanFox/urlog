@@ -1372,6 +1372,41 @@
         }
       }
     },
+    "/api/v1/cases/{caseId}/files/{fileId}/reparse": {
+      "post": {
+        "tags": [
+          "FileEndpoints"
+        ],
+        "operationId": "ReparseCaseFile",
+        "parameters": [
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/cases/{caseId}/files/assign-host": {
       "post": {
         "tags": [
@@ -3197,6 +3232,36 @@
           }
         }
       },
+      "FileParsedByResponse": {
+        "required": [
+          "source",
+          "version",
+          "current_version"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "current_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "FileResponse": {
         "required": [
           "id",
@@ -3221,6 +3286,7 @@
           "override",
           "effective",
           "parse_generation",
+          "parsed_by",
           "rows",
           "rejects",
           "reject_reasons",
@@ -3350,6 +3416,16 @@
               "string"
             ],
             "format": "int32"
+          },
+          "parsed_by": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FileParsedByResponse"
+              }
+            ]
           },
           "rows": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -3687,6 +3763,8 @@
           "kind",
           "state",
           "generation",
+          "source",
+          "source_version",
           "attempt",
           "redetect",
           "created_at",
@@ -3728,6 +3806,21 @@
           "generation": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source_version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
               "integer",
               "string"
             ],

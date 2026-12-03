@@ -51,6 +51,12 @@ public sealed class Job
     /// </summary>
     public string? Options { get; init; }
 
+    /// <summary>The id of the source that wrote this job's generation; null until the job commits, for an expansion, and for a job that ended before the column.</summary>
+    public string? Source { get; set; }
+
+    /// <summary>The version of <see cref="Source"/> that wrote this job's generation; null where <see cref="Source"/> is.</summary>
+    public int? SourceVersion { get; set; }
+
     /// <summary>The failure reason verbatim (pipeline exception with chunk context), or the watermark pause message.</summary>
     public string? Message { get; set; }
 }

@@ -24,6 +24,9 @@ public sealed class CaseSettingsTests
 
     private static JobOutcome Whole => new(Urlog.Core.Pipeline.InputEnd.Complete(100, 100));
 
+    /// <summary>The version the scene registers nginx at; the other sources are at 1.</summary>
+    private const int NginxVersion = 3;
+
     [Fact]
     public async Task AHostChangeOnAFileQueuesItsReparseAndIsOnTheTrail()
     {
@@ -265,6 +268,7 @@ public sealed class CaseSettingsTests
             () => HostOperations.UpdateAsync(db, failing, scene.Alice, scene.Rules, scene.CaseId, host.Id, 1, new HostEdit(Change.To("web-1"), default, default), true, scene.Clock, Ct),
             () => HostOperations.MergeAsync(db, failing, scene.Alice, scene.CaseId, host.Id, 1, other.Id, scene.Clock, Ct),
             () => JobOperations.CancelAsync(db, failing, scene.Alice, scene.CaseId, job.Id, scene.Clock, Ct),
+            () => FileSettingsOperations.ReparseAsync(db, failing, scene.Alice, scene.Rules, scene.CaseId, file.Id, 1, scene.Clock, Ct),
         ];
         foreach (var attempt in attempts)
         {
@@ -272,6 +276,143 @@ public sealed class CaseSettingsTests
             Assert.Equal(dump, await scene.DumpAsync());
         }
 
+        Assert.True((await AuditVerifier.VerifyAsync(scene.Path, Ct)).Ok);
+    }
+
+    [Fact]
+    public async Task AParseAgainQueuesOneJobChangesNoSettingAndIsOnTheTrail()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        var file = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", version: 2, edit: f =>
+        {
+            f.Timezone = Berlin;
+            f.YearHint = 2025;
+            f.YearGiven = true;
+        });
+        var waiting = await scene.AddAsync(db, "b", "b.log", f =>
+        {
+            f.DetectedKind = FileKind.Log;
+            f.DetectedSource = "syslog";
+        });
+        var before = await db.Audit.CountAsync(Ct);
+
+        var change = await FileSettingsOperations.ReparseAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, file.Id, 1, scene.Clock, Ct);
+
+        Assert.False(change.Changed);
+        Assert.Equal((JobKind.Reparse, JobState.Queued, file.Id), (change.Job!.Kind, change.Job.State, change.Job.FileId));
+        Assert.Equal(new ReparseCost(1, file.Size), change.Cost);
+        var stored = await db.Files.AsNoTracking().SingleAsync(f => f.Id == file.Id, Ct);
+        Assert.Equal(
+            (file.HostId, file.Timezone, file.YearHint, file.YearGiven, file.OverrideSource, file.OverrideOptions, file.SettingsVersion, file.ParsedSettingsVersion, file.ParseGeneration, file.State, file.ParsedSource, file.ParsedSourceVersion),
+            (stored.HostId, stored.Timezone, stored.YearHint, stored.YearGiven, stored.OverrideSource, stored.OverrideOptions, stored.SettingsVersion, stored.ParsedSettingsVersion, stored.ParseGeneration, stored.State, stored.ParsedSource, stored.ParsedSourceVersion));
+        Assert.Equal(1, await db.Jobs.CountAsync(j => j.FileId == file.Id && j.State == JobState.Queued, Ct));
+        var row = Assert.Single(await db.Audit.AsNoTracking().OrderBy(a => a.Seq).Skip(before).ToListAsync(Ct));
+        Assert.Equal((AuditActions.FileReparseRequest, AuditTargets.File, (long?)file.Id, "alice"), (row.Action, row.TargetType, row.TargetId, row.Actor));
+        using (var details = System.Text.Json.JsonDocument.Parse(row.DetailsJson))
+        {
+            var d = details.RootElement;
+            Assert.Equal((change.Job.Id, "reparse", file.ParseGeneration, 1), (d.GetProperty("job_id").GetInt64(), d.GetProperty("kind").GetString(), d.GetProperty("generation").GetInt32(), d.GetProperty("settings_version").GetInt32()));
+            Assert.Equal(("nginx", 2, "nginx", NginxVersion), (d.GetProperty("parsed_source").GetString(), d.GetProperty("parsed_source_version").GetInt32(), d.GetProperty("source").GetString(), d.GetProperty("source_version").GetInt32()));
+            Assert.Equal((1, file.Size), (d.GetProperty("reparse_files").GetInt32(), d.GetProperty("reparse_bytes").GetInt64()));
+            Assert.Equal((file.Sha256, "access.log", file.Size), (d.GetProperty("sha256").GetString(), d.GetProperty("original_name").GetString(), d.GetProperty("size").GetInt64()));
+            Assert.True(d.TryGetProperty("case_name", out _));
+        }
+
+        // The version did not move, so a second request from the same view is told of the job the first queued.
+        var dump = await scene.DumpAsync();
+        var second = await Assert.ThrowsAsync<SettingsRefusedException>(() => FileSettingsOperations.ReparseAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, file.Id, 1, scene.Clock, Ct));
+        Assert.Contains($"job {change.Job.Id} of it is queued", second.Message, StringComparison.Ordinal);
+        Assert.Equal(dump, await scene.DumpAsync());
+
+        // A file that waits for its first parse and has no job gets a parse; nothing was written of it before.
+        var first = await FileSettingsOperations.ReparseAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, waiting.Id, 1, scene.Clock, Ct);
+        Assert.Equal(JobKind.Parse, first.Job!.Kind);
+        var firstRow = await db.Audit.AsNoTracking().OrderBy(a => a.Seq).LastAsync(Ct);
+        Assert.Contains("\"generation\":null", firstRow.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"parsed_source\":null,\"parsed_source_version\":null", firstRow.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"source\":\"syslog\",\"source_version\":1", firstRow.DetailsJson, StringComparison.Ordinal);
+        Assert.True((await AuditVerifier.VerifyAsync(scene.Path, Ct)).Ok);
+    }
+
+    [Fact]
+    public async Task AParseAgainThatIsRefusedQueuesNothingAndWritesNothing()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        var parsed = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", version: 2);
+        var quarantined = await scene.AddAsync(db, "q", "q.log", f => f.State = FileState.Quarantined);
+        var artifact = await scene.AddAsync(db, "p", "report.pdf", f =>
+        {
+            f.DetectedKind = FileKind.Artifact;
+            f.State = FileState.Artifact;
+        });
+        var archive = await scene.AddAsync(db, "z", "logs.zip", f => f.DetectedKind = FileKind.Container);
+        var failing = await scene.AddAsync(db, "f", "f.log", queue: true);
+        var failedJob = (await JobOperations.ClaimAsync(db, "w:1", Now, Ct))!.Job;
+        await JobOperations.FailAsync(db, failedJob.Id, "w:1", "bad timestamp on every line", Now, Ct);
+        var running = await scene.AddAsync(db, "r", "r.log", queue: true);
+        var runningJob = (await JobOperations.ClaimAsync(db, "w:1", Now, Ct))!.Job;
+        db.ChangeTracker.Clear();
+        var dump = await scene.DumpAsync();
+
+        Task<FileChange> Ask(long fileId, int version = 1) => FileSettingsOperations.ReparseAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, fileId, version, scene.Clock, Ct);
+
+        Assert.Equal($"file {quarantined.Id}: it is quarantined and is never parsed", (await Assert.ThrowsAsync<SettingsRefusedException>(() => Ask(quarantined.Id))).Message);
+        Assert.Contains("is parsed only by a source that is named", (await Assert.ThrowsAsync<SettingsRefusedException>(() => Ask(artifact.Id))).Message, StringComparison.Ordinal);
+        Assert.Contains("it is an archive", (await Assert.ThrowsAsync<SettingsRefusedException>(() => Ask(archive.Id))).Message, StringComparison.Ordinal);
+        Assert.Equal($"file {running.Id}: job {runningJob.Id} of it is parsing; a second parse is not queued beside it", (await Assert.ThrowsAsync<SettingsRefusedException>(() => Ask(running.Id))).Message);
+        // A failed parse is run again through its job, which is another row on the trail.
+        Assert.Equal($"file {failing.Id}: its last parse failed (job {failedJob.Id}); run job {failedJob.Id} again", (await Assert.ThrowsAsync<SettingsRefusedException>(() => Ask(failing.Id))).Message);
+        Assert.Equal("1", (await Assert.ThrowsAsync<StaleWriteException>(() => Ask(parsed.Id, 4))).Current);
+        await Assert.ThrowsAsync<RecordNotFoundException>(() => Ask(4242));
+        Assert.Equal(dump, await scene.DumpAsync());
+
+        // A case closes only with nothing running.
+        await JobOperations.FailAsync(db, runningJob.Id, "w:1", "stopped", Now, Ct);
+        await LifecycleOperations.CloseAsync(db, scene.Audit, scene.Alice, scene.CaseId, Now, Ct);
+        dump = await scene.DumpAsync();
+        Assert.Contains("is closed", (await Assert.ThrowsAsync<CaseFrozenException>(() => Ask(parsed.Id))).Message, StringComparison.Ordinal);
+        Assert.Equal(dump, await scene.DumpAsync());
+    }
+
+    [Fact]
+    public async Task TheCommitRecordsWhatWroteTheGenerationAndAnOlderVersionIsFlaggedUntilTheFileIsParsedAgain()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        var old = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", version: 2);
+        var current = await scene.ParsedAsync(db, "b", "b.log", source: "nginx", version: NginxVersion);
+        var unrecorded = await scene.ParsedAsync(db, "c", "c.log", source: "nginx");
+
+        Assert.Equal(("nginx", (int?)2), (old.ParsedSource, old.ParsedSourceVersion));
+        Assert.Equal(("nginx", (int?)2), await db.Jobs.AsNoTracking().Where(j => j.FileId == old.Id).Select(j => new ValueTuple<string?, int?>(j.Source, j.SourceVersion)).SingleAsync(Ct));
+        Assert.True(scene.Rules.ParserOutdated(old));
+        Assert.False(scene.Rules.ParserOutdated(current));
+        // A parse from before the two were recorded says nothing of its version, and is not called older.
+        Assert.Equal((null, null), (unrecorded.ParsedSource, unrecorded.ParsedSourceVersion));
+        Assert.False(scene.Rules.ParserOutdated(unrecorded));
+        Assert.Equal(1, (await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct)).Flags[CaseOverview.ParserOutdatedFlag]);
+        Assert.Contains(CaseOverview.ParserOutdatedFlag, CaseOverview.FlagNames);
+
+        var asked = await FileSettingsOperations.ReparseAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, old.Id, 1, scene.Clock, Ct);
+        // Still the older rows until the new parse commits.
+        Assert.Equal(1, (await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct)).Flags[CaseOverview.ParserOutdatedFlag]);
+        var claimed = (await JobOperations.ClaimAsync(db, "w:1", Now, Ct))!;
+        Assert.Equal(asked.Job!.Id, claimed.Job.Id);
+        await JobOperations.CompleteAsync(db, scene.Audit, claimed.Job.Id, "w:1", new JobCounts(1, 1, 10, 0, old.Size), Whole with { Source = "nginx", SourceVersion = NginxVersion }, Now, Ct);
+        db.ChangeTracker.Clear();
+
+        var stored = await db.Files.AsNoTracking().SingleAsync(f => f.Id == old.Id, Ct);
+        Assert.Equal(("nginx", (int?)NginxVersion, 2, 1, (int?)1), (stored.ParsedSource, stored.ParsedSourceVersion, stored.ParseGeneration, stored.SettingsVersion, stored.ParsedSettingsVersion));
+        Assert.False(scene.Rules.ParserOutdated(stored));
+        Assert.Equal(0, (await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct)).Flags[CaseOverview.ParserOutdatedFlag]);
+        // Each generation keeps what wrote it.
+        Assert.Equal([(1, (int?)2), (2, (int?)NginxVersion)], (await db.Jobs.AsNoTracking().Where(j => j.FileId == old.Id).OrderBy(j => j.Id).ToListAsync(Ct)).Select(j => (j.Generation, j.SourceVersion)).ToArray());
+        var commit = await db.Audit.AsNoTracking().OrderBy(a => a.Seq).LastAsync(Ct);
+        Assert.Equal((AuditActions.FileReparse, AuditActions.SystemActor), (commit.Action, commit.Actor));
+        Assert.Contains("\"from_source\":\"nginx\",\"from_source_version\":2", commit.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains($"\"source\":\"nginx\",\"source_version\":{NginxVersion}", commit.DetailsJson, StringComparison.Ordinal);
         Assert.True((await AuditVerifier.VerifyAsync(scene.Path, Ct)).Ok);
     }
 
@@ -693,7 +834,7 @@ public sealed class CaseSettingsTests
         Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, FormatDetector.UnknownBinary, null, scene.Rules.RegistryKey, scene.Rules.RegistryKey));
         Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, FormatDetector.UnknownBinary, "generic", OldRegistry, scene.Rules.RegistryKey));
 
-        var overview = await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules.RegistryKey, Ct);
+        var overview = await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct);
         Assert.Equal(1, overview.Flags["detection_stale"]);
 
         var preview = await FileSettingsOperations.RedetectAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, new FileSelection { StaleDetection = true }, false, null, scene.Clock, Ct);
@@ -765,7 +906,7 @@ public sealed class CaseSettingsTests
             f.State = FileState.Artifact;
         });
 
-        var overview = await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules.RegistryKey, Ct);
+        var overview = await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct);
         Assert.Equal(1, overview.Flags["control_bytes"]);
         Assert.Contains("control_bytes", CaseOverview.FlagNames);
     }
@@ -781,9 +922,9 @@ public sealed class CaseSettingsTests
     }
 
     /// <summary>A source that is only asked what it is.</summary>
-    private sealed class NamedSource(string id, bool naive) : ILogSource
+    private sealed class NamedSource(string id, bool naive, int version = 1) : ILogSource
     {
-        public SourceInfo Info { get; } = new(id, [], id, 1, NaiveTimestamps: naive);
+        public SourceInfo Info { get; } = new(id, [], id, version, NaiveTimestamps: naive);
 
         public Framing Framing => Framing.Line;
 
@@ -807,7 +948,7 @@ public sealed class CaseSettingsTests
             var catalog = new SourceCatalog();
             catalog.Add(
             [
-                new SourceRegistration("nginx", ImmutableArray<string>.Empty, () => new NamedSource("nginx", naive: false)),
+                new SourceRegistration("nginx", ImmutableArray<string>.Empty, () => new NamedSource("nginx", naive: false, version: NginxVersion)),
                 new SourceRegistration("syslog", ImmutableArray<string>.Empty, () => new NamedSource("syslog", naive: true)),
                 new SourceRegistration("generic", ["raw"], () => new NamedSource("generic", naive: true)),
             ]);
@@ -863,7 +1004,8 @@ public sealed class CaseSettingsTests
         }
 
         /// <summary>A file whose first parse is committed.</summary>
-        public async Task<EvidenceFile> ParsedAsync(MetadataDb db, string content, string name, string source, string? detection = null, string? archivePath = null, long? hostId = null, Action<EvidenceFile>? edit = null)
+        /// <param name="version">The version of <paramref name="source"/> the commit records; null for a commit that names no source.</param>
+        public async Task<EvidenceFile> ParsedAsync(MetadataDb db, string content, string name, string source, string? detection = null, string? archivePath = null, long? hostId = null, Action<EvidenceFile>? edit = null, int? version = null)
         {
             var file = await AddAsync(db, content, name, f =>
             {
@@ -875,7 +1017,7 @@ public sealed class CaseSettingsTests
             }, queue: true, archivePath);
             var claimed = (await JobOperations.ClaimAsync(db, "w:seed", Now, Ct))!;
             Assert.Equal(file.Id, claimed.File.Id);
-            await JobOperations.CompleteAsync(db, Audit, claimed.Job.Id, "w:seed", new JobCounts(1, 1, 10, 1, file.Size), Whole, Now, Ct);
+            await JobOperations.CompleteAsync(db, Audit, claimed.Job.Id, "w:seed", new JobCounts(1, 1, 10, 1, file.Size), version is null ? Whole : Whole with { Source = source, SourceVersion = version }, Now, Ct);
             db.ChangeTracker.Clear();
             return await db.Files.AsNoTracking().SingleAsync(f => f.Id == file.Id, Ct);
         }

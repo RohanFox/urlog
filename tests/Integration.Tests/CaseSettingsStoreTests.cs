@@ -87,6 +87,66 @@ public sealed class CaseSettingsStoreTests(ClickHouseFixture ch, ITestOutputHelp
     }
 
     [Fact]
+    public async Task AFileParsedAgainOnRequestShowsOneGenerationWithTheSameRowsAndTheVersionThatWroteThem()
+    {
+        await using var h = await WorkerHarness.CreateAsync(ch);
+        var @case = await h.AddCaseAsync("one");
+        var expected = await File.ReadAllLinesAsync(Fixture("nginx", "custom", "combined.expected.jsonl"), Ct);
+        var (path, sha256) = await CopyAsync(h, Fixture("nginx", "custom", "combined.log"), "access.log");
+        var (file, first) = await h.AddFileAsync(@case.Id, path, sha256, source: "nginx");
+        // The same source registered at two versions: the build that parsed the file, and the one that runs now.
+        var (older, newer) = (Catalog(nginxVersion: 1), Catalog(nginxVersion: 2));
+        var rules = new SourceRules(newer);
+
+        await new JobRunner(h.Store, h.EventStore(Options.Pipeline.Writers), older, Options).RunAsync(Ct);
+        Assert.Equal(JobState.Done, (await h.JobAsync(first.Id)).State);
+        var before = await h.FileAsync(file.Id);
+        Assert.Equal(("nginx", (int?)1, 1, (long)expected.Length), (before.ParsedSource, before.ParsedSourceVersion, before.ParseGeneration, before.RowCount));
+        Assert.Equal((expected.Length, 1L, 1L), await h.VisibleAsync(@case.Id));
+        // The newer build shows the file as parsed by an older version, and nothing parses it by itself.
+        Assert.True(rules.ParserOutdated(before));
+        await using (var db = h.Store.CreateDbContext())
+        {
+            Assert.Equal(1, (await CaseOverview.ReadAsync(db, @case.Id, rules, Ct)).Flags[CaseOverview.ParserOutdatedFlag]);
+            Assert.False(await JobOperations.AnyQueuedAsync(db, Ct));
+        }
+
+        FileChange asked;
+        await using (var db = h.Store.CreateDbContext())
+        {
+            asked = await FileSettingsOperations.ReparseAsync(db, h.Store.Audit, Alice, rules, @case.Id, file.Id, 1, h.Store.Clock, Ct);
+        }
+
+        // Between the request and the commit a reader still sees the first parse, whole, and the record still says what wrote it.
+        Assert.Equal((JobKind.Reparse, JobState.Queued, false), (asked.Job!.Kind, asked.Job.State, asked.Changed));
+        Assert.Equal((expected.Length, 1L, 1L), await h.VisibleAsync(@case.Id));
+        Assert.Equal((int?)1, (await h.FileAsync(file.Id)).ParsedSourceVersion);
+
+        await new JobRunner(h.Store, h.EventStore(Options.Pipeline.Writers), newer, Options).RunAsync(Ct);
+
+        // One generation visible, the second, with the rows the first had: neither the bytes nor a setting changed.
+        Assert.Equal((expected.Length, 1L, 2L), await h.VisibleAsync(@case.Id));
+        var after = await h.FileAsync(file.Id);
+        Assert.Equal(("nginx", (int?)2, 2, before.RowCount, before.RejectCount), (after.ParsedSource, after.ParsedSourceVersion, after.ParseGeneration, after.RowCount, after.RejectCount));
+        Assert.Equal((before.SettingsVersion, before.HostId, before.Timezone, before.YearHint, before.OverrideSource, before.OverrideOptions), (after.SettingsVersion, after.HostId, after.Timezone, after.YearHint, after.OverrideSource, after.OverrideOptions));
+        Assert.False(rules.ParserOutdated(after));
+        await WorkerHarness.EventuallyAsync(async () => (await h.StoredGenerationsAsync(file.Id)).Keys.SequenceEqual([2u]), "generation 1 deleted after the commit of 2", seconds: 60, pollMilliseconds: 250);
+
+        await using var read = h.Store.CreateDbContext();
+        Assert.Equal(0, (await CaseOverview.ReadAsync(read, @case.Id, rules, Ct)).Flags[CaseOverview.ParserOutdatedFlag]);
+        // Each job keeps what wrote its generation.
+        var jobs = await read.Jobs.AsNoTracking().Where(j => j.FileId == file.Id).OrderBy(j => j.Id).ToListAsync(Ct);
+        Assert.Equal([(1, "nginx", (int?)1), (2, "nginx", (int?)2)], jobs.Select(j => (j.Generation, j.Source!, j.SourceVersion)).ToArray());
+        var trail = await read.Audit.AsNoTracking().Where(a => a.TargetType == AuditTargets.File && a.TargetId == file.Id).OrderBy(a => a.Seq).ToListAsync(Ct);
+        Assert.Equal([AuditActions.FileIntake, AuditActions.FileReparseRequest, AuditActions.FileReparse], trail.Select(a => a.Action).ToArray());
+        Assert.Equal(("alice", AuditActions.SystemActor), (trail[1].Actor, trail[2].Actor));
+        Assert.Contains("\"parsed_source\":\"nginx\",\"parsed_source_version\":1", trail[1].DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"from_source\":\"nginx\",\"from_source_version\":1", trail[2].DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"source\":\"nginx\",\"source_version\":2", trail[2].DetailsJson, StringComparison.Ordinal);
+        Assert.True((await AuditVerifier.VerifyAsync(h.Store.Path, Ct)).Ok);
+    }
+
+    [Fact]
     public async Task AHostsDefaultLogFormatParsesItsFilesWithoutAnOverrideOnEach()
     {
         await using var h = await WorkerHarness.CreateAsync(ch);
@@ -176,7 +236,7 @@ public sealed class CaseSettingsStoreTests(ClickHouseFixture ch, ITestOutputHelp
         await Runner(h).RunAsync(Ct);
 
         await using var db = h.Store.CreateDbContext();
-        var overview = await CaseOverview.ReadAsync(db, @case.Id, Rules().RegistryKey, Ct);
+        var overview = await CaseOverview.ReadAsync(db, @case.Id, Rules(), Ct);
         var files = await db.Files.AsNoTracking().Where(f => f.CaseId == @case.Id).ToListAsync(Ct);
         Assert.Equal((2, files.Sum(f => f.RowCount), files.Sum(f => f.RejectCount)), (overview.Files, overview.FileRows, overview.FileRejects));
         Assert.Equal(overview.FileRows, (await h.VisibleAsync(@case.Id)).Rows);
@@ -215,6 +275,28 @@ public sealed class CaseSettingsStoreTests(ClickHouseFixture ch, ITestOutputHelp
         var catalog = new SourceCatalog();
         catalog.Add(Urlog.Sources.LogSourceRegistry.Registrations);
         return catalog;
+    }
+
+    /// <summary>The registered sources, with nginx saying it is at <paramref name="nginxVersion"/>.</summary>
+    private static SourceCatalog Catalog(int nginxVersion)
+    {
+        var catalog = new SourceCatalog();
+        catalog.Add([.. Urlog.Sources.LogSourceRegistry.Registrations.Select(r => r.Id == "nginx" ? r with { Factory = () => new AtVersion(r.Factory(), nginxVersion) } : r)]);
+        return catalog;
+    }
+
+    /// <summary>A source as it is, under another version number.</summary>
+    private sealed class AtVersion(ILogSource inner, int version) : ILogSource
+    {
+        public SourceInfo Info { get; } = inner.Info with { Version = version };
+
+        public Framing Framing => inner.Framing;
+
+        public FieldSchema Schema => inner.Schema;
+
+        public float Sniff(ReadOnlySpan<byte> head, ReadOnlySpan<byte> tail, SniffContext ctx) => inner.Sniff(head, tail, ctx);
+
+        public void Parse(System.Buffers.ReadOnlySequence<byte> framedChunk, ParseContext ctx, IBatchWriter batch) => inner.Parse(framedChunk, ctx, batch);
     }
 
     private static SourceRules Rules() => new(Catalog());

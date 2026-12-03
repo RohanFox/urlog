@@ -91,6 +91,13 @@ public static class AuditActions
     public const string FileExpandRerun = "file_expand_rerun";
     public const string FileReparse = "file_reparse";
 
+    /// <summary>
+    /// A person asked for one file to be parsed again with the settings it has: the job it queued, the generation
+    /// and the source and version that wrote the rows it replaces, and the source and version registered now. The
+    /// commit of that parse writes its own <c>file_reparse</c>.
+    /// </summary>
+    public const string FileReparseRequest = "file_reparse_request";
+
     /// <summary>A queued job was cancelled by the archive of its case: the job, its kind and the reason. The target is the file.</summary>
     public const string JobCancelled = "job_cancelled";
     /// <summary>

@@ -116,6 +116,14 @@ export function CaseEvidence() {
     onSettled: () => Promise.all([queries.invalidateQueries({ queryKey: ['dashboard', caseId] }), queries.invalidateQueries({ queryKey: ['files', caseId] })]),
   });
 
+  // A person asks for a file to be parsed again as it is set. The server queues the parse and records who
+  // asked; the file's version stays, so a second request from a view that has not caught up is refused by the
+  // job that waits.
+  const reparse = useMutation({
+    mutationFn: (file: FileResponse) => call('ReparseCaseFile', { params: { caseId, fileId: file.id }, ifMatch: file.version }),
+    onSettled: () => Promise.all([queries.invalidateQueries({ queryKey: ['dashboard', caseId] }), queries.invalidateQueries({ queryKey: ['files', caseId] })]),
+  });
+
   const running = useMemo(() => new Map<number, DashboardJobResponse>((dashboard.data?.ingest.current ?? []).map((job) => [job.file_id, job])), [dashboard.data]);
   const failed = useMemo(() => {
     const newest = new Map<number, JobResponse>();
@@ -299,6 +307,17 @@ export function CaseEvidence() {
                           },
                           pending: override.isPending ? override.variables.file.id : undefined,
                           failed: override.isError ? { id: override.variables.file.id, reason: override.error instanceof ApiError && !override.error.offline ? override.error.message : 'The server did not answer.' } : undefined,
+                        }
+                      : undefined
+                  }
+                  reparse={
+                    mayUpload && active
+                      ? {
+                          run: (file) => {
+                            reparse.mutate(file);
+                          },
+                          pending: reparse.isPending ? reparse.variables.id : undefined,
+                          failed: reparse.isError ? { id: reparse.variables.id, reason: reparse.error instanceof ApiError && !reparse.error.offline ? reparse.error.message : 'The server did not answer.' } : undefined,
                         }
                       : undefined
                   }

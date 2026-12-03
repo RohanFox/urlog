@@ -102,7 +102,7 @@ public static class DashboardEndpoints
     /// <summary>Everything but disk use, from the metadata file alone.</summary>
     internal static async Task<DashboardResponse> BuildAsync(MetadataDb db, CaseRecord @case, MemberRole role, SourceRules rules, CancellationToken cancellationToken)
     {
-        var data = await CaseOverview.ReadAsync(db, @case.Id, rules.RegistryKey, cancellationToken).ConfigureAwait(false);
+        var data = await CaseOverview.ReadAsync(db, @case.Id, rules, cancellationToken).ConfigureAwait(false);
         var hosts = await db.Hosts.AsNoTracking().Where(h => h.CaseId == @case.Id).OrderBy(h => h.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
         var owner = await db.Users.AsNoTracking().Where(u => u.Id == @case.OwnerId).Select(u => u.Name).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) ?? "?";
         var stats = await CaseStatsOperations.GetAsync(db, @case.Id, cancellationToken).ConfigureAwait(false);

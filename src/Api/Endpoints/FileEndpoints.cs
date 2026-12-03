@@ -31,6 +31,7 @@ public static class FileEndpoints
         oneCase.MapPatch("/files/{fileId:long}", UpdateAsync).RequireCaseRole(MemberRole.Rw).WithName("UpdateCaseFile");
         oneCase.MapPut("/files/{fileId:long}/override", SetOverrideAsync).RequireCaseRole(MemberRole.Rw).WithName("SetCaseFileOverride");
         oneCase.MapDelete("/files/{fileId:long}/override", ClearOverrideAsync).RequireCaseRole(MemberRole.Rw).WithName("ClearCaseFileOverride");
+        oneCase.MapPost("/files/{fileId:long}/reparse", ReparseAsync).RequireCaseRole(MemberRole.Rw).WithName("ReparseCaseFile");
         oneCase.MapPost("/files/assign-host", AssignHostAsync).RequireCaseRole(MemberRole.Rw).WithName("AssignCaseFilesHost");
         oneCase.MapPost("/files/override", BulkOverrideAsync).RequireCaseRole(MemberRole.Rw).WithName("OverrideCaseFiles");
         oneCase.MapPost("/files/redetect", RedetectAsync).RequireCaseRole(MemberRole.Rw).WithName("RedetectCaseFiles");
@@ -169,6 +170,18 @@ public static class FileEndpoints
     {
         var version = Preconditions.Version(http, $"file {fileId}");
         var change = await FileSettingsOperations.OverrideAsync(db, store.Audit, me.Actor, rules, caseId, fileId, version, source: null, options: null, clock, cancellationToken).ConfigureAwait(false);
+        return await AnswerAsync(http, db, rules, caseId, change, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Queues a parse of the file as it is set. No setting changes and the file's version stays; the answer is 202
+    /// with the job. Refused (409) for a file that is never parsed, one with a job waiting or running, and one whose
+    /// last parse failed, which is run again through its job.
+    /// </summary>
+    private static async Task<IResult> ReparseAsync(long caseId, long fileId, HttpContext http, CurrentUser me, MetadataDb db, MetadataStore store, SourceRules rules, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var version = Preconditions.Version(http, $"file {fileId}");
+        var change = await FileSettingsOperations.ReparseAsync(db, store.Audit, me.Actor, rules, caseId, fileId, version, clock, cancellationToken).ConfigureAwait(false);
         return await AnswerAsync(http, db, rules, caseId, change, cancellationToken).ConfigureAwait(false);
     }
 

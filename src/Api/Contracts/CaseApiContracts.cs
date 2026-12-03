@@ -69,15 +69,20 @@ public sealed record JobRefResponse(long JobId, JobState State, JobKind Kind);
 /// <c>reject_reasons</c> are the rejects of that parse by the reason its source gave, the most frequent first, and
 /// <c>time_from_file_rows</c> its rows dated from the file's own time; both are null for a parse committed before
 /// they were kept. The flags <c>not_understood</c>, <c>rejects_high</c> and <c>time_from_file</c> are derived from
-/// these counts on every read.
+/// these counts on every read. <c>parsed_by</c> names the source and the version of it that wrote the committed
+/// parse; it is null for a file that is not parsed and for a parse committed before the two were recorded, and the
+/// flag <c>parser_outdated</c> is set only where a recorded version is below the one this build has.
 /// </summary>
 public sealed record FileResponse(
     long Id, long? ParentFileId, long? RootFileId, string? ArchivePath, string OriginalName, string Sha256, long Size, bool HashOfStoredBytes,
     FileSource Source, string Uploader, DateTimeOffset ReceivedAt, FileState State, bool Quarantined,
     FileHostResponse? Host, string? Timezone, FileYearResponse Year, string Encoding, string? Compression,
     FileDetectionResponse Detection, FileOverrideResponse? Override, FileEffectiveResponse Effective,
-    int ParseGeneration, long Rows, long Rejects, IReadOnlyList<RejectReasonResponse>? RejectReasons, long? TimeFromFileRows, FileSpanResponse Span, bool StoredHistogram,
+    int ParseGeneration, FileParsedByResponse? ParsedBy, long Rows, long Rejects, IReadOnlyList<RejectReasonResponse>? RejectReasons, long? TimeFromFileRows, FileSpanResponse Span, bool StoredHistogram,
     IReadOnlyList<string> Flags, JobRefResponse? Reparse, bool SettingsApplied, int Version);
+
+/// <summary>What wrote a file's committed parse. <c>current_version</c> is the version this build has of that source; null when it has none.</summary>
+public sealed record FileParsedByResponse(string Source, int Version, int? CurrentVersion);
 
 /// <summary>One file with everything its record holds: the whole detection record, every other place its bytes were seen, its jobs.</summary>
 public sealed record FileDetailResponse(
@@ -98,9 +103,13 @@ public sealed record FileChangeResponse(bool Changed, FileResponse File, JobRefR
 /// </summary>
 public sealed record BulkResponse(bool Applied, int Matched, string Digest, ReparseResponse Reparse, int Changed, int JobsQueued, IReadOnlyDictionary<string, int> Skipped, long? NextAfterId);
 
-/// <summary>A job. <c>message</c> is the failure reason as the pipeline reported it, or why the job waits.</summary>
+/// <summary>
+/// A job. <c>message</c> is the failure reason as the pipeline reported it, or why the job waits. <c>source</c> and
+/// <c>source_version</c> are what wrote the job's generation: null until the job commits and for a job that
+/// committed before they were recorded.
+/// </summary>
 public sealed record JobResponse(
-    long Id, long FileId, JobKind Kind, JobState State, int Generation, int Attempt, bool Redetect,
+    long Id, long FileId, JobKind Kind, JobState State, int Generation, string? Source, int? SourceVersion, int Attempt, bool Redetect,
     DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt,
     long ChunksRead, long ChunksParsed, long ChunksAcked, long Rows, long Rejects, long BytesRead, long? BytesTotal, string? Message);
 

@@ -82,12 +82,54 @@ function rejectedLines(caseId: number, file: FileResponse): string {
 }
 
 /**
- * True when no rejected line of the committed parse carries a time. That is every parse made before rejected
- * lines were dated, and a later parse whose rejected lines hold no time. The record does not say which version
- * of the source parsed a file, so the page tells from the counts.
+ * True when no rejected line of the committed parse carries a time: a parse made before rejected lines were
+ * dated, or one whose rejected lines hold no time. Told from the counts, which every parse has.
  */
 function rejectsUndated(file: FileResponse): boolean {
   return file.rejects > 0 && file.span.undated_events >= file.rejects;
+}
+
+/** The flags of a committed parse that make a new parse of the file, as it is set, worth offering. */
+const PARSE_AGAIN = ['parser_outdated', 'not_understood', 'rejects_high'];
+
+/**
+ * What stands beside a parsed file that carries one of those flags. Everyone reads which version of the source
+ * wrote the rows, where the record says more than "this one": an older version, or none recorded (a parse
+ * committed before the version was kept, of which nothing says how old it is). A read-write member of a case
+ * that takes changes also gets the button. Nothing parses a file again by itself, and a file with a parse
+ * waiting is offered no second one.
+ */
+function ParseAgain({ file, reparse }: { file: FileResponse; reparse: Reparse | undefined }) {
+  if (file.state !== 'parsed' || !file.flags.some((flag) => PARSE_AGAIN.includes(flag))) {
+    return null;
+  }
+  const by = file.parsed_by;
+  const outdated = file.flags.includes('parser_outdated') && by !== null;
+  const offered = reparse !== undefined && file.reparse === null;
+  if (!outdated && by !== null && !offered) {
+    return null;
+  }
+  return (
+    <span className="file-reason file-offers">
+      {outdated ? (
+        <span>
+          Parsed by version {by.version} of <span className="mono">{by.source}</span>, which is now at version {by.current_version}.
+        </span>
+      ) : by === null ? (
+        <span>
+          Which version of <span className="mono">{file.effective.source}</span> parsed this file was not recorded.
+        </span>
+      ) : null}
+      {offered ? (
+        <>
+          <Button small busy={reparse.pending === file.id} disabled={reparse.pending !== undefined} aria-label={`Parse ${file.original_name} again`} onClick={() => { reparse.run(file); }}>
+            Parse again
+          </Button>
+          {reparse.failed?.id === file.id ? <span className="err-text"> {reparse.failed.reason}</span> : null}
+        </>
+      ) : null}
+    </span>
+  );
 }
 
 /**
@@ -95,7 +137,7 @@ function rejectsUndated(file: FileResponse): boolean {
  * few of its lines, it rejected many, or the rows carry the file's time and none of their own. The file is
  * parsed all the same, and this stands where the tick would.
  */
-function Quality({ caseId, file, override, sources }: { caseId: number; file: FileResponse; override: Override | undefined; sources: readonly string[] }) {
+function Quality({ caseId, file, override, reparse, sources }: { caseId: number; file: FileResponse; override: Override | undefined; reparse: Reparse | undefined; sources: readonly string[] }) {
   const notUnderstood = file.flags.includes('not_understood');
   const rejectsHigh = file.flags.includes('rejects_high');
   const fromFile = file.flags.includes('time_from_file');
@@ -124,9 +166,7 @@ function Quality({ caseId, file, override, sources }: { caseId: number; file: Fi
           {notUnderstood || rejectsHigh ? <Link to={rejectedLines(caseId, file)}>Show the rejected lines</Link> : null}
           {override === undefined ? null : <Offers file={file} override={override} sources={sources} asText={(notUnderstood || rejectsHigh) && source !== 'generic'} />}
         </span>
-        {(notUnderstood || rejectsHigh) && rejectsUndated(file) && file.reparse === null ? (
-          <span className="file-reason">If an older version of <span className="mono">{source}</span> parsed this file, a new parse reads the time of each rejected line that has one.</span>
-        ) : null}
+        <ParseAgain file={file} reparse={reparse} />
         {file.reparse === null ? null : <span className="sub"> · {file.reparse.kind} {file.reparse.state}</span>}
       </span>
     </span>
@@ -177,7 +217,7 @@ function Offers({ file, override, sources, asText }: { file: FileResponse; overr
 
 const QUALITY = ['not_understood', 'rejects_high', 'time_from_file'];
 
-function State({ caseId, file, running, failed, override, sources }: { caseId: number; file: FileResponse; running: DashboardJobResponse | undefined; failed: JobResponse | undefined; override: Override | undefined; sources: readonly string[] }) {
+function State({ caseId, file, running, failed, override, reparse, sources }: { caseId: number; file: FileResponse; running: DashboardJobResponse | undefined; failed: JobResponse | undefined; override: Override | undefined; reparse: Reparse | undefined; sources: readonly string[] }) {
   if (running !== undefined) {
     const share = percent(running.bytes_read, running.bytes_total);
     return (
@@ -190,7 +230,7 @@ function State({ caseId, file, running, failed, override, sources }: { caseId: n
     );
   }
   if (file.state === 'parsed' && file.flags.some((flag) => QUALITY.includes(flag))) {
-    return <Quality caseId={caseId} file={file} override={override} sources={sources} />;
+    return <Quality caseId={caseId} file={file} override={override} reparse={reparse} sources={sources} />;
   }
   const trouble = TROUBLE.has(file.state);
   return (
@@ -212,6 +252,7 @@ function State({ caseId, file, running, failed, override, sources }: { caseId: n
             )}
           </>
         ) : null}
+        <ParseAgain file={file} reparse={reparse} />
         {file.reparse === null ? null : <span className="sub"> · {file.reparse.kind} {file.reparse.state}</span>}
       </span>
     </span>
@@ -240,10 +281,20 @@ export interface Override {
   failed: { id: number; reason: string } | undefined;
 }
 
+/** The action that parses a file again as it is set: no setting of the file changes. One call, a person's decision. */
+export interface Reparse {
+  run: (file: FileResponse) => void;
+  /** The file whose request is on its way. */
+  pending: number | undefined;
+  failed: { id: number; reason: string } | undefined;
+}
+
 interface Props {
   caseId: number;
   /** Absent for a reader who may not change the case, and for a case that takes no changes. */
   override?: Override | undefined;
+  /** Absent when `override` is. */
+  reparse?: Reparse | undefined;
   /** The sources an override may name. */
   sources: readonly string[];
   files: readonly FileResponse[];
@@ -254,7 +305,7 @@ interface Props {
 }
 
 /** The evidence files of a case, in the order they were recorded. */
-export function FilesTable({ caseId, files, running, failed, override, sources }: Props) {
+export function FilesTable({ caseId, files, running, failed, override, reparse, sources }: Props) {
   return (
     <div className="table-wrap">
       <table className="table files-table">
@@ -301,7 +352,7 @@ export function FilesTable({ caseId, files, running, failed, override, sources }
                 <Hash value={file.sha256} name={file.original_name} />
               </td>
               <td className="fit">
-                <State caseId={caseId} file={file} running={running.get(file.id)} failed={failed.get(file.id)} override={override} sources={sources} />
+                <State caseId={caseId} file={file} running={running.get(file.id)} failed={failed.get(file.id)} override={override} reparse={reparse} sources={sources} />
               </td>
               <td className="fit right num">{number(file.rows)}</td>
               <td className="fit right num">{number(file.rejects)}</td>

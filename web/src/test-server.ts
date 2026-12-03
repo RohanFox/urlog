@@ -128,6 +128,7 @@ export function fileRecord(over: Record<string, unknown> = {}) {
     override: null,
     effective: { source: 'nginx', options: {}, options_from: {} },
     parse_generation: 1,
+    parsed_by: { source: 'nginx', version: 3, current_version: 3 },
     rows: 36,
     rejects: 2,
     reject_reasons: [{ reason: 'bad timestamp', rows: 2 }],

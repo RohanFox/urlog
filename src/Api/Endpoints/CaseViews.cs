@@ -51,7 +51,7 @@ internal static class CaseViews
     public static JobRefResponse? JobRef(Job? job) => job is null ? null : new(job.Id, job.State, job.Kind);
 
     public static JobResponse Job(Job job, long? bytesTotal) => new(
-        job.Id, job.FileId, job.Kind, job.State, job.Generation, job.Attempt, JobOperations.IsRedetect(job),
+        job.Id, job.FileId, job.Kind, job.State, job.Generation, job.Source, job.SourceVersion, job.Attempt, JobOperations.IsRedetect(job),
         Utc(job.CreatedAt)!.Value, Utc(job.StartedAt), Utc(job.FinishedAt),
         job.ChunksRead, job.ChunksParsed, job.ChunksAcked, job.Rows, job.Rejects, job.BytesRead, bytesTotal, job.Message);
 
@@ -87,6 +87,10 @@ internal static class CaseViews
         Flag(flags, ParseQuality.NotUnderstoodFlag, parsed && ParseQuality.NotUnderstood(file.RowCount, file.RejectCount));
         Flag(flags, ParseQuality.RejectsHighFlag, parsed && ParseQuality.RejectsHigh(file.RowCount, file.RejectCount));
         Flag(flags, ParseQuality.TimeFromFileFlag, parsed && ParseQuality.TimeFromFile(file.RowCount, file.TimeFromFileRows));
+        Flag(flags, CaseOverview.ParserOutdatedFlag, rules.ParserOutdated(file));
+        var writer = parsed && file.ParsedSource is { } parsedSource && file.ParsedSourceVersion is { } parsedVersion
+            ? new FileParsedByResponse(parsedSource, parsedVersion, rules.Version(parsedSource) is > 0 and var current ? current : null)
+            : null;
 
         return new FileResponse(
             file.Id, file.ParentFileId, file.RootFileId, file.ArchivePath, file.OriginalName, file.Sha256, file.Size, file.HashOfStoredBytes,
@@ -96,7 +100,7 @@ internal static class CaseViews
             new FileDetectionResponse(file.DetectedKind, file.DetectedSource, file.DetectedConfidence, Band(file.Detection), file.DetectedLayout, file.DetectedFormat, stale),
             file.OverrideSource is null && own.Count == 0 ? null : new FileOverrideResponse(file.OverrideSource, own.Count == 0 ? null : own),
             new FileEffectiveResponse(SourceRules.EffectiveSource(file), effective, from),
-            parsed ? file.ParseGeneration : 0, parsed ? file.RowCount : 0, parsed ? file.RejectCount : 0,
+            parsed ? file.ParseGeneration : 0, writer, parsed ? file.RowCount : 0, parsed ? file.RejectCount : 0,
             parsed ? Reasons(file.RejectReasons) : null, parsed ? file.TimeFromFileRows : null,
             new FileSpanResponse(Utc(file.TsMin), Utc(file.TsMax), file.UndatedRows, file.FutureRows),
             parsed && file.HistogramGeneration == file.ParseGeneration,

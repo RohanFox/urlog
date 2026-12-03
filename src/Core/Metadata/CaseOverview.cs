@@ -60,12 +60,17 @@ public static class CaseOverview
     [
         "unassigned", "host_inferred", "quarantined", "input_truncated", "spans_dst", "undated", "future_dated",
         "year_assumed", "detection_stale", "reparse_pending", "no_stored_histogram", "control_bytes",
-        ParseQuality.NotUnderstoodFlag, ParseQuality.RejectsHighFlag, ParseQuality.TimeFromFileFlag,
+        ParseQuality.NotUnderstoodFlag, ParseQuality.RejectsHighFlag, ParseQuality.TimeFromFileFlag, ParserOutdatedFlag,
     ];
 
-    public static async Task<CaseOverviewData> ReadAsync(MetadataDb db, long caseId, string registryKey, CancellationToken cancellationToken = default)
+    /// <summary>A parsed file whose rows were written by an older version of their source than this build has (<see cref="SourceRules.ParserOutdated"/>).</summary>
+    public const string ParserOutdatedFlag = "parser_outdated";
+
+    public static async Task<CaseOverviewData> ReadAsync(MetadataDb db, long caseId, SourceRules rules, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(rules);
+        var registryKey = rules.RegistryKey;
         // One statement over the file records of the case, grouped by what the counts are split by. The store
         // adds up; nothing of a record crosses into this process but the sums of its group.
         var generic = FormatDetector.GenericSourceId;
@@ -173,6 +178,15 @@ public static class CaseOverview
             flags[ParseQuality.RejectsHighFlag] += parsed ? g.RejectsHigh : 0;
             flags[ParseQuality.TimeFromFileFlag] += parsed ? g.TimeFromFile : 0;
         }
+
+        // The registered versions are this build's, so the store groups by what was recorded and the comparison
+        // is made here: one row per source and version, however many files the case has.
+        var writers = await db.Files.AsNoTracking()
+            .Where(f => f.CaseId == caseId && f.State == FileState.Parsed && f.ParsedSource != null && f.ParsedSourceVersion != null)
+            .GroupBy(f => new { f.ParsedSource, f.ParsedSourceVersion })
+            .Select(g => new { g.Key.ParsedSource, g.Key.ParsedSourceVersion, Files = g.Count() })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        flags[ParserOutdatedFlag] = writers.Where(w => w.ParsedSourceVersion < rules.Version(w.ParsedSource)).Sum(w => w.Files);
 
         var jobs = await db.Jobs.AsNoTracking().Where(j => j.CaseId == caseId).GroupBy(j => j.State).Select(g => new { State = g.Key, Count = g.Count() }).ToListAsync(cancellationToken).ConfigureAwait(false);
         var running = await db.Jobs.AsNoTracking().Where(j => j.CaseId == caseId && j.State == JobState.Parsing).OrderBy(j => j.Id).ToListAsync(cancellationToken).ConfigureAwait(false);

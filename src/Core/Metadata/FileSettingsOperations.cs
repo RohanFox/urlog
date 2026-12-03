@@ -252,6 +252,69 @@ public static class FileSettingsOperations
     }
 
     /// <summary>
+    /// Queues a parse of one file as it is set, on a person's request. No setting changes, so the file's version
+    /// stays and of two requests made from the same view the second is refused by the job the first queued. A
+    /// file whose last parse failed is not taken here: its job is run again, which is another row on the trail.
+    /// </summary>
+    /// <exception cref="StaleWriteException"><paramref name="expectedVersion"/> is not the file's.</exception>
+    /// <exception cref="CaseFrozenException">The case is not active.</exception>
+    /// <exception cref="SettingsRefusedException">The file is never parsed, a job of it waits or runs, or its last parse failed.</exception>
+    public static async Task<FileChange> ReparseAsync(MetadataDb db, IAuditWriter audit, AuditActor actor, SourceRules rules, long caseId, long fileId, int expectedVersion, TimeProvider clock, CancellationToken cancellationToken = default)
+    {
+        Guard(db, audit, actor, rules, clock);
+        try
+        {
+            await using var transaction = await AuditChain.BeginTransactionAsync(db, cancellationToken).ConfigureAwait(false);
+            var nowUtc = clock.GetUtcNow().UtcDateTime;
+            var @case = await ActiveCaseAsync(db, caseId, cancellationToken).ConfigureAwait(false);
+            var file = await LoadFileAsync(db, caseId, fileId, expectedVersion, cancellationToken).ConfigureAwait(false);
+            if (WhyNoOverride(file, file.OverrideSource) is { } reason)
+            {
+                throw new SettingsRefusedException($"file {fileId}: {reason}");
+            }
+
+            var waiting = await db.Jobs.AsNoTracking().Where(j => j.FileId == fileId && (j.State == JobState.Queued || j.State == JobState.Parsing)).OrderBy(j => j.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (waiting is not null)
+            {
+                throw new SettingsRefusedException(string.Create(CultureInfo.InvariantCulture, $"file {fileId}: job {waiting.Id} of it is {Names.Of(waiting.State)}; a second parse is not queued beside it"));
+            }
+
+            if (file.State == FileState.Failed)
+            {
+                var failed = await db.Jobs.AsNoTracking().Where(j => j.FileId == fileId).OrderByDescending(j => j.Id).Select(j => (long?)j.Id).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                throw new SettingsRefusedException(failed is { } id
+                    ? string.Create(CultureInfo.InvariantCulture, $"file {fileId}: its last parse failed (job {id}); run job {id} again")
+                    : string.Create(CultureInfo.InvariantCulture, $"file {fileId}: its last parse failed and no job of it is left to run again"));
+            }
+
+            var parsed = file.State == FileState.Parsed;
+            var planner = await ReparsePlanner.LoadAsync(db, [file.Id], cancellationToken).ConfigureAwait(false);
+            var job = planner.Queue(db, file, nowUtc, options: null);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            var source = SourceRules.EffectiveSource(file);
+            var details = actor.Stamp(new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["kind"] = Names.Of(job.Kind),
+                ["generation"] = parsed ? file.ParseGeneration : null,
+                ["settings_version"] = file.SettingsVersion,
+                ["parsed_source"] = parsed ? file.ParsedSource : null,
+                ["parsed_source_version"] = parsed ? file.ParsedSourceVersion : null,
+                ["source"] = source,
+                ["source_version"] = rules.Version(source),
+            });
+            Describe(details, planner.Cost, job);
+            await audit.AppendAsync(db, AuditEntry.ForFile(actor.Name, actor.UserId, AuditActions.FileReparseRequest, file, @case.Name, details), cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return new FileChange(file, job, Changed: false, planner.Cost);
+        }
+        catch
+        {
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Gives the selected files a host. Without <paramref name="confirm"/> nothing changes and the answer says what
     /// would: how many files, how many of them would be parsed again and their bytes, and the digest to confirm with.
     /// </summary>

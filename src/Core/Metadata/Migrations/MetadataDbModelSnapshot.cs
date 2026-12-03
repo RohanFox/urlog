@@ -502,6 +502,14 @@ namespace Urlog.Core.Metadata.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("parsed_settings_version");
 
+                    b.Property<string>("ParsedSource")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("parsed_source");
+
+                    b.Property<int?>("ParsedSourceVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("parsed_source_version");
+
                     b.Property<DateTime>("ReceivedAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("received_at");
@@ -797,6 +805,14 @@ namespace Urlog.Core.Metadata.Migrations
                     b.Property<int>("SettingsVersion")
                         .HasColumnType("INTEGER")
                         .HasColumnName("settings_version");
+
+                    b.Property<string>("Source")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("source");
+
+                    b.Property<int?>("SourceVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("source_version");
 
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("TEXT")

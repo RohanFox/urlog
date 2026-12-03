@@ -62,6 +62,20 @@ public sealed class SourceRules
     /// <summary>True when the source reads times without a zone, so the file's zone and year change its rows. An unknown source is taken to.</summary>
     public bool ReadsZone(string? sourceId) => sourceId is null || !_byName.TryGetValue(sourceId, out var info) || info.NaiveTimestamps;
 
+    /// <summary>The version of the registered source; 0 for a source this build does not have.</summary>
+    public int Version(string? sourceId) => sourceId is not null && _byName.TryGetValue(sourceId, out var info) ? info.Version : 0;
+
+    /// <summary>
+    /// True for a parsed file whose committed generation was written by an older version of its source than this
+    /// build has: a new parse may write other rows. A parse whose source and version were not recorded is not
+    /// counted, since nothing says it is older.
+    /// </summary>
+    public bool ParserOutdated(EvidenceFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return file.State == FileState.Parsed && file.ParsedSource is { } source && file.ParsedSourceVersion is { } version && version < Version(source);
+    }
+
     /// <summary>The source a parse of the file runs today: the override, else what the detector chose, else the fallback.</summary>
     public static string EffectiveSource(EvidenceFile file)
     {

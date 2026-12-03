@@ -45,6 +45,7 @@ public sealed class CasesApiTests(ITestOutputHelper output)
         ("PATCH", "/api/v1/cases/{caseId:long}/files/{fileId:long}", 409, 409, 404, AuditActions.FileUpdate),
         ("PUT", "/api/v1/cases/{caseId:long}/files/{fileId:long}/override", 409, 409, 404, AuditActions.FileOverride),
         ("DELETE", "/api/v1/cases/{caseId:long}/files/{fileId:long}/override", 409, 409, 404, AuditActions.FileOverride),
+        ("POST", "/api/v1/cases/{caseId:long}/files/{fileId:long}/reparse", 409, 409, 404, AuditActions.FileReparseRequest),
         ("POST", "/api/v1/cases/{caseId:long}/files/assign-host", 409, 409, 404, AuditActions.FileBulkHost),
         ("POST", "/api/v1/cases/{caseId:long}/files/override", 409, 409, 404, AuditActions.FileBulkOverride),
         ("POST", "/api/v1/cases/{caseId:long}/files/redetect", 409, 409, 404, AuditActions.FileBulkRedetect),
@@ -263,6 +264,9 @@ public sealed class CasesApiTests(ITestOutputHelper output)
         Assert.Contains("precondition-required", await missing.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
         Assert.Equal((HttpStatusCode)428, (await scene.Alice.SendAsync(HttpMethod.Put, "/api/v1/cases/1/files/1/override", new { source = "syslog" }, ifMatch: null)).StatusCode);
         Assert.Equal((HttpStatusCode)428, (await scene.Alice.SendAsync(HttpMethod.Delete, "/api/v1/cases/1/files/1/override", null, ifMatch: null)).StatusCode);
+        var noVersion = await scene.Alice.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/1/reparse", null, ifMatch: null);
+        Assert.Equal((HttpStatusCode)428, noVersion.StatusCode);
+        Assert.Contains("send the version of file 1 you are changing", await noVersion.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
         Assert.Equal((HttpStatusCode)428, (await scene.Alice.SendAsync(HttpMethod.Patch, "/api/v1/cases/1/hosts/1", new { timezone = Berlin }, ifMatch: null)).StatusCode);
         Assert.Equal((HttpStatusCode)428, (await scene.Alice.SendAsync(HttpMethod.Post, "/api/v1/cases/1/hosts/1/merge", new { into = 2 }, ifMatch: null)).StatusCode);
         Assert.Equal((HttpStatusCode)428, (await scene.Alice.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/assign-host?confirm=true", new { pattern = "*.log", host = "web-02" }, ifMatch: null)).StatusCode);
@@ -279,9 +283,105 @@ public sealed class CasesApiTests(ITestOutputHelper output)
         using var problem = await Json(stale);
         Assert.Equal(("2", "https://urlog/problems/stale"), (problem.RootElement.GetProperty("current").GetString(), problem.RootElement.GetProperty("type").GetString()));
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await scene.Bob.SendAsync(HttpMethod.Put, "/api/v1/cases/1/files/1/override", new { source = "syslog" }, ifMatch: "banana")).StatusCode);
+        var staleParse = await scene.Bob.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/1/reparse", null, ifMatch: "1");
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleParse.StatusCode);
+        using (var staleProblem = await Json(staleParse))
+        {
+            Assert.Equal("2", staleProblem.RootElement.GetProperty("current").GetString());
+        }
+
         Assert.Equal(HttpStatusCode.PreconditionFailed, (await scene.Bob.SendAsync(HttpMethod.Patch, "/api/v1/cases/1/hosts/1", new { timezone = Berlin }, ifMatch: "9")).StatusCode);
         using var after = await Json(await scene.Alice.GetAsync("/api/v1/cases/1/files/1"));
         Assert.Equal("web-02", after.RootElement.GetProperty("file").GetProperty("host").GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task AFileIsParsedAgainOnRequestWithoutAChangeOfItsSettings()
+    {
+        await using var scene = await Scene.CreateAsync(seed: false);
+        var syslog = scene.Factory.Services.GetRequiredService<SourceRules>().Version("syslog");
+        Assert.True(syslog > 1, "the test needs a registered version above the one it records");
+        // Three files: one an older version of its source parsed, one this version parsed, one parsed before the version was recorded.
+        foreach (var (name, version) in new (string, int?)[] { ("old.log", 1), ("current.log", syslog), ("unrecorded.log", null) })
+        {
+            await scene.Factory.AddFileAsync(1, name, name, f => f.DetectedSource = "syslog");
+            await scene.Factory.RunNextJobAsync(source: version is null ? null : "syslog", sourceVersion: version);
+        }
+
+        using (var listed = await Json(await scene.Alice.GetAsync("/api/v1/cases/1/files")))
+        {
+            var files = listed.RootElement.GetProperty("files").EnumerateArray().ToList();
+            Assert.Equal(("syslog", 1, syslog), (files[0].GetProperty("parsed_by").GetProperty("source").GetString(), files[0].GetProperty("parsed_by").GetProperty("version").GetInt32(), files[0].GetProperty("parsed_by").GetProperty("current_version").GetInt32()));
+            Assert.Contains("parser_outdated", files[0].GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+            Assert.Equal(syslog, files[1].GetProperty("parsed_by").GetProperty("version").GetInt32());
+            Assert.DoesNotContain("parser_outdated", files[1].GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+            // Not recorded: no value and no flag. Nothing says the parse is older.
+            Assert.Equal(JsonValueKind.Null, files[2].GetProperty("parsed_by").ValueKind);
+            Assert.DoesNotContain("parser_outdated", files[2].GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+        }
+
+        using (var dashboard = await Json(await scene.Alice.GetAsync("/api/v1/cases/1/dashboard")))
+        {
+            Assert.Equal(1, dashboard.RootElement.GetProperty("files").GetProperty("flags").GetProperty("parser_outdated").GetInt32());
+        }
+
+        // A reader may not ask, and someone outside the case is told there is no such case.
+        Assert.Equal(HttpStatusCode.Forbidden, (await scene.Carol.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/1/reparse", null, ifMatch: "1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await scene.Dave.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/1/reparse", null, ifMatch: "1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await scene.Alice.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/99/reparse", null, ifMatch: "1")).StatusCode);
+        var rows = await scene.Factory.AuditCountAsync();
+
+        var asked = await scene.Alice.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/1/reparse", null, ifMatch: "1");
+        Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
+        // No setting changed: the version is the one the request named.
+        Assert.Equal("\"1\"", asked.Headers.ETag!.Tag);
+        long jobId;
+        using (var answer = await Json(asked))
+        {
+            var root = answer.RootElement;
+            jobId = root.GetProperty("job").GetProperty("job_id").GetInt64();
+            Assert.Equal($"/api/v1/cases/1/jobs/{jobId}", asked.Headers.Location!.OriginalString);
+            Assert.False(root.GetProperty("changed").GetBoolean());
+            Assert.Equal(("reparse", "queued"), (root.GetProperty("job").GetProperty("kind").GetString(), root.GetProperty("job").GetProperty("state").GetString()));
+            Assert.Equal((1, "old.log".Length), (root.GetProperty("reparse").GetProperty("files").GetInt32(), root.GetProperty("reparse").GetProperty("bytes").GetInt32()));
+            var file = root.GetProperty("file");
+            Assert.Equal((jobId, 1, true), (file.GetProperty("reparse").GetProperty("job_id").GetInt64(), file.GetProperty("version").GetInt32(), file.GetProperty("settings_applied").GetBoolean()));
+            // The rows on show are still the older parse.
+            Assert.Contains("parser_outdated", file.GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+        }
+
+        var row = Assert.Single(await scene.Factory.AuditSinceAsync(rows));
+        Assert.Equal((AuditActions.FileReparseRequest, "alice", AuditTargets.File, (long?)1), (row.Action, row.Actor, row.TargetType, row.TargetId));
+        Assert.Contains($"\"job_id\":{jobId},", row.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains("\"parsed_source\":\"syslog\",\"parsed_source_version\":1", row.DetailsJson, StringComparison.Ordinal);
+        Assert.Contains($"\"source\":\"syslog\",\"source_version\":{syslog}", row.DetailsJson, StringComparison.Ordinal);
+
+        // Someone who presses from the same view is told of the job that waits; nothing more is queued or written.
+        var second = await scene.Bob.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/1/reparse", null, ifMatch: "1");
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Contains($"job {jobId} of it is queued", await second.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal(rows + 1, await scene.Factory.AuditCountAsync());
+
+        // The parse commits under this build's version: the flag goes, the job keeps what wrote its generation.
+        await scene.Factory.RunNextJobAsync(source: "syslog", sourceVersion: syslog);
+        using (var detail = await Json(await scene.Alice.GetAsync("/api/v1/cases/1/files/1")))
+        {
+            var file = detail.RootElement.GetProperty("file");
+            Assert.Equal((syslog, 2, 1), (file.GetProperty("parsed_by").GetProperty("version").GetInt32(), file.GetProperty("parse_generation").GetInt32(), file.GetProperty("version").GetInt32()));
+            Assert.DoesNotContain("parser_outdated", file.GetProperty("flags").EnumerateArray().Select(f => f.GetString()));
+            var jobs = detail.RootElement.GetProperty("jobs").EnumerateArray().ToList();
+            Assert.Equal([(2, (int?)syslog), (1, (int?)1)], jobs.Select(j => (j.GetProperty("generation").GetInt32(), (int?)j.GetProperty("source_version").GetInt32())).ToArray());
+            Assert.All(jobs, j => Assert.Equal("syslog", j.GetProperty("source").GetString()));
+        }
+
+        // A file whose last parse failed is run again through its job.
+        await scene.Factory.AddFileAsync(1, "bad.log", "bad", f => f.DetectedSource = "syslog");
+        var failed = await scene.Factory.ClaimNextJobAsync();
+        await scene.Factory.FailJobAsync(failed.Id, "the store refused the batch");
+        var refused = await scene.Alice.SendAsync(HttpMethod.Post, "/api/v1/cases/1/files/4/reparse", null, ifMatch: "1");
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains($"its last parse failed (job {failed.Id}); run job {failed.Id} again", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.True((await AuditVerifier.VerifyAsync(scene.Factory.MetadataPath, Ct)).Ok);
     }
 
     [Fact]
@@ -984,6 +1084,7 @@ public sealed class CasesApiTests(ITestOutputHelper output)
                 "/hosts/{hostId:long}/merge" => await Alice.SendAsync(http, path, new { into = 2 }, ifMatch: await VersionAsync("host")),
                 "/files/{fileId:long}" => await Alice.SendAsync(http, path, new { host = "web-02" }, ifMatch: await VersionAsync("file")),
                 "/files/{fileId:long}/override" => await Alice.SendAsync(http, path, method == "PUT" ? new { source = "generic" } : null, ifMatch: await VersionAsync("file")),
+                "/files/{fileId:long}/reparse" => await Alice.SendAsync(http, path, null, ifMatch: await VersionAsync("file")),
                 "/files/assign-host" => await BulkAsync(new { pattern = "*.log", host = "web-02" }),
                 "/files/override" => await BulkAsync(new { match = new { extension = "log" }, source = "generic" }),
                 "/files/redetect" => await BulkAsync(new { file_ids = SecondFile }),

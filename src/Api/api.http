@@ -265,6 +265,11 @@ If-Match: "2"
 
 { "source": "nginx", "options": { "nginx.log_format": "$remote_addr [$time_local] \"$request\" $status" } }
 
+### Files: parse one file again as it is set. No body; the version stays, and a second request is answered 409 with the job that waits.
+POST {{baseUrl}}/cases/1/files/1/reparse
+X-CSRF-Token: {{csrf}}
+If-Match: "2"
+
 ### Files, bulk: give a host to the files a path pattern selects. This call changes nothing and answers the
 ### number of files, what would be parsed again and a digest ...
 POST {{baseUrl}}/cases/1/files/assign-host

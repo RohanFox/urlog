@@ -404,33 +404,88 @@ describe('the evidence page of a case', () => {
     expect(await within(row).findByText('file 21 was changed by someone else: read it again')).toBeInTheDocument();
   });
 
-  it('says of rejected lines that carry a time that they do, and of those without one what a new parse would read', async () => {
-    const dated = site({ id: 22, original_name: 'dated.log', span: { from: '2026-03-01T00:00:00Z', to: '2026-03-02T00:00:00Z', undated_events: 0, future_events: 0 }, flags: ['not_understood'] });
+  it('says which version of its source parsed a file and parses it again only on the button, with no change of its settings', async () => {
+    const older = site({ parsed_by: { source: 'nginx', version: 2, current_version: 3 }, flags: ['undated', 'not_understood', 'parser_outdated'] });
+    const unrecorded = site({ id: 22, original_name: 'before.log', parsed_by: null });
+    const current = site({ id: 23, original_name: 'dated.log', span: { from: '2026-03-01T00:00:00Z', to: '2026-03-02T00:00:00Z', undated_events: 0, future_events: 0 }, flags: ['not_understood'] });
     const server = open({
       'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
-      [`GET ${FILES}`]: { status: 200, body: { files: [site(), dated], next_after: null } },
+      [`GET ${FILES}`]: { status: 200, body: { files: [older, unrecorded, current, fileRecord()], next_after: null } },
+      'POST /api/v1/cases/7/files/21/reparse': { status: 202, body: { changed: false } },
     });
-    // No rejected line of this parse has a time: an older version stored them so, and the page offers no button for it.
+    // An older version of the source wrote these rows: both versions are named.
     const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('They are kept as plain lines without a time.');
-    expect(row).toHaveTextContent('If an older version of nginx parsed this file, a new parse reads the time of each rejected line that has one.');
-    expect(within(row).queryByRole('button', { name: /again/ })).toBeNull();
-    // A parse whose rejected lines carry their time says that, and nothing about another parse.
+    expect(row).toHaveTextContent('Parsed by version 2 of nginx, which is now at version 3.');
+    expect(row).not.toHaveTextContent('If an older version');
+    // A parse from before the version was recorded says that, and is offered a new parse for what it rejected.
+    const before = (await screen.findByText('before.log')).closest('tr') as HTMLElement;
+    expect(before).toHaveTextContent('Which version of nginx parsed this file was not recorded.');
+    expect(within(before).getByRole('button', { name: 'Parse before.log again' })).toBeInTheDocument();
+    // A parse by this version says nothing of versions; a file it did not understand can still be parsed again.
     const fresh = (await screen.findByText('dated.log')).closest('tr') as HTMLElement;
     expect(fresh).toHaveTextContent('They are kept as plain lines, each with the time read from it where it has one.');
-    expect(fresh).not.toHaveTextContent('If an older version');
+    expect(fresh).not.toHaveTextContent('version');
+    expect(within(fresh).getByRole('button', { name: 'Parse dated.log again' })).toBeInTheDocument();
+    // A file that was read well by this version is offered nothing.
+    const fine = (await screen.findByText('access.log')).closest('tr') as HTMLElement;
+    expect(within(fine).queryByRole('button', { name: /again/ })).toBeNull();
+    expect(fine).not.toHaveTextContent('version');
+    // Nothing was asked of the server by showing the page.
     expect(server.sent.filter((s) => s.method === 'POST')).toHaveLength(0);
+
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Parse site.log again' }));
+    await vi.waitFor(() => {
+      expect(server.calls('POST /api/v1/cases/7/files/21/reparse')).toHaveLength(1);
+    });
+    // One request, with the version of the file the page showed and nothing else: no setting is sent.
+    const sent = server.calls('POST /api/v1/cases/7/files/21/reparse')[0];
+    expect(sent?.headers['If-Match']).toBe('"2"');
+    expect(sent?.body).toBeUndefined();
+    expect(server.sent.filter((s) => s.method !== 'GET')).toHaveLength(1);
+  });
+
+  it('offers a new parse of a file an older version parsed well, and says why the server refused one', async () => {
+    const older = fileRecord({ parsed_by: { source: 'nginx', version: 2, current_version: 3 }, flags: ['parser_outdated'] });
+    open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard({ files: { total: 1, arrived: 1, bytes_arrived: 2048, by_state: { parsed: 1 }, by_kind: { log: 1 }, rows: 36, rejects: 2, flags: { parser_outdated: 1 } } }) },
+      [`GET ${FILES}`]: { status: 200, body: { files: [older], next_after: null } },
+      'POST /api/v1/cases/7/files/11/reparse': problem(409, 'conflict', 'file 11: job 40 of it is queued; a second parse is not queued beside it'),
+    });
+    const row = (await screen.findByText('access.log')).closest('tr') as HTMLElement;
+    // Still parsed, with its tick: the flag says what wrote the rows, not that they are wrong.
+    expect(row.querySelector(TICK)).not.toBeNull();
+    expect(row).toHaveTextContent('Parsed by version 2 of nginx, which is now at version 3.');
+    expect(within(row).getAllByText('older parser version').length).toBeGreaterThan(0);
+    // The count is among the things to look at.
+    expect(screen.getByText('older parser version 1')).toBeInTheDocument();
+    await userEvent.setup().click(within(row).getByRole('button', { name: 'Parse access.log again' }));
+    expect(await within(row).findByText('file 11: job 40 of it is queued; a second parse is not queued beside it')).toBeInTheDocument();
+  });
+
+  it('tells a read-only member which version parsed a file and offers no new parse', async () => {
+    open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: withRole('ro') },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site({ parsed_by: { source: 'nginx', version: 2, current_version: 3 }, flags: ['undated', 'not_understood', 'parser_outdated'] }), site({ id: 22, original_name: 'before.log', parsed_by: null })], next_after: null } },
+    });
+    const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('Parsed by version 2 of nginx, which is now at version 3.');
+    expect(within(row).queryByRole('button', { name: /again/ })).toBeNull();
+    const before = (await screen.findByText('before.log')).closest('tr') as HTMLElement;
+    expect(before).toHaveTextContent('Which version of nginx parsed this file was not recorded.');
+    expect(within(before).queryByRole('button', { name: /again/ })).toBeNull();
   });
 
   it('keeps the file as it is shown while the parse a person asked for waits', async () => {
     open({
       'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
-      [`GET ${FILES}`]: { status: 200, body: { files: [site({ reparse: { job_id: 40, state: 'queued', kind: 'reparse' }, flags: ['undated', 'not_understood'] })], next_after: null } },
+      [`GET ${FILES}`]: { status: 200, body: { files: [site({ reparse: { job_id: 40, state: 'queued', kind: 'reparse' }, parsed_by: { source: 'nginx', version: 2, current_version: 3 }, flags: ['undated', 'not_understood', 'parser_outdated'] })], next_after: null } },
     });
     const row = (await screen.findByText('site.log')).closest('tr') as HTMLElement;
     expect(row).toHaveTextContent('Not understood: nginx could read none of the lines');
     expect(row).toHaveTextContent('reparse queued');
-    // A parse waits already: the page does not speak of another.
-    expect(row).not.toHaveTextContent('If an older version');
+    // A parse waits already: the rows are still the older version's, and there is nothing to start.
+    expect(row).toHaveTextContent('Parsed by version 2 of nginx');
+    expect(within(row).queryByRole('button', { name: 'Parse site.log again' })).toBeNull();
   });
 });

@@ -139,6 +139,18 @@ public sealed class EvidenceFile
     public int? ParsedSettingsVersion { get; set; }
 
     /// <summary>
+    /// The id of the source that wrote the committed generation; null while nothing is committed and for a parse
+    /// committed before the column, which nothing fills in afterwards: the value would be a guess.
+    /// </summary>
+    public string? ParsedSource { get; set; }
+
+    /// <summary>
+    /// The version of <see cref="ParsedSource"/> (<c>SourceInfo.Version</c>) that wrote the committed generation,
+    /// written with it in the commit's own statement; null where <see cref="ParsedSource"/> is.
+    /// </summary>
+    public int? ParsedSourceVersion { get; set; }
+
+    /// <summary>
     /// The detector version and the source ids the detection record was made with, as <c>DetectionResult.RegistryKey</c>
     /// writes them. A value other than the running build's makes the record stale.
     /// </summary>

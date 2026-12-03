@@ -22,7 +22,9 @@ public sealed record JobCounts(long ChunksRead, long ChunksParsed, long Rows, lo
 /// <param name="HistogramFilled">The stored histogram of this generation was written before the commit.</param>
 /// <param name="RejectReasons">The rejects by reason; null when the caller did not count them, and the file row then keeps none.</param>
 /// <param name="TimeFromFileRows">Rows dated from the file's own time; null when the caller did not count them.</param>
-public sealed record JobOutcome(Urlog.Core.Pipeline.InputEnd End, DateTime? TsMin = null, DateTime? TsMax = null, bool SpansDst = false, long UndatedRows = 0, long FutureRows = 0, bool HistogramFilled = false, IReadOnlyDictionary<string, long>? RejectReasons = null, long? TimeFromFileRows = null);
+/// <param name="Source">The id of the source that wrote the rows; null when the caller does not say, and the file row then records none.</param>
+/// <param name="SourceVersion">The version of <paramref name="Source"/>; null where it is.</param>
+public sealed record JobOutcome(Urlog.Core.Pipeline.InputEnd End, DateTime? TsMin = null, DateTime? TsMax = null, bool SpansDst = false, long UndatedRows = 0, long FutureRows = 0, bool HistogramFilled = false, IReadOnlyDictionary<string, long>? RejectReasons = null, long? TimeFromFileRows = null, string? Source = null, int? SourceVersion = null);
 
 /// <summary>What the runner found when it compared the bytes it read with the intake record (evidence rule 4).</summary>
 public sealed record IntegrityMismatch(string ActualSha256, long ActualSize);
@@ -239,6 +241,16 @@ public static class JobOperations
             job.Rows = counts.Rows;
             job.Rejects = counts.Rejects;
             job.BytesRead = counts.BytesRead;
+            // What wrote the generation, on the job that wrote it and on the file that now shows it. A caller that
+            // names no source records none: an older value would describe rows that are no longer the visible ones.
+            var source = outcome.Source is { Length: > 0 } && outcome.SourceVersion is not null ? outcome.Source : null;
+            int? sourceVersion = source is null ? null : outcome.SourceVersion;
+            var replacedSource = file.ParsedSource;
+            var replacedSourceVersion = file.ParsedSourceVersion;
+            job.Source = source;
+            job.SourceVersion = sourceVersion;
+            file.ParsedSource = source;
+            file.ParsedSourceVersion = sourceVersion;
             file.ParseGeneration = job.Generation;
             file.State = FileState.Parsed;
             file.RowCount = counts.Rows;
@@ -287,7 +299,18 @@ public static class JobOperations
 
             if (committed > 0)
             {
-                var details = new Dictionary<string, object?> { ["from_generation"] = committed, ["to_generation"] = job.Generation, ["job_id"] = job.Id, ["rows"] = counts.Rows, ["rejects"] = counts.Rejects };
+                var details = new Dictionary<string, object?>
+                {
+                    ["from_generation"] = committed,
+                    ["to_generation"] = job.Generation,
+                    ["job_id"] = job.Id,
+                    ["rows"] = counts.Rows,
+                    ["rejects"] = counts.Rejects,
+                    ["source"] = source,
+                    ["source_version"] = sourceVersion,
+                    ["from_source"] = replacedSource,
+                    ["from_source_version"] = replacedSourceVersion,
+                };
                 // Counts by reason and no line: the reasons are literals of the source.
                 if (outcome.RejectReasons is { } reasons)
                 {

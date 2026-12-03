@@ -45,7 +45,7 @@ public sealed class CaseAccessTests
     public void TheRouteTableHasTheCaseRoutes()
     {
         var routes = CaseRoutes().Select(r => r.Data.Item1 + " " + r.Data.Item2).Order().ToList();
-        Assert.True(routes.Count == 41, string.Join(" | ", routes));
+        Assert.True(routes.Count == 42, string.Join(" | ", routes));
         Assert.Equal(
         [
             "DELETE /api/v1/cases/{caseId:long}/files/{fileId:long}/override",
@@ -76,6 +76,7 @@ public sealed class CaseAccessTests
             "POST /api/v1/cases/{caseId:long}/files/assign-host",
             "POST /api/v1/cases/{caseId:long}/files/override",
             "POST /api/v1/cases/{caseId:long}/files/redetect",
+            "POST /api/v1/cases/{caseId:long}/files/{fileId:long}/reparse",
             "POST /api/v1/cases/{caseId:long}/hosts",
             "POST /api/v1/cases/{caseId:long}/hosts/{hostId:long}/merge",
             "POST /api/v1/cases/{caseId:long}/jobs/{jobId:long}/cancel",

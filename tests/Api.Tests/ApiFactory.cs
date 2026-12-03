@@ -166,12 +166,12 @@ internal sealed class ApiFactory(IDictionary<string, string?>? settings = null, 
     }
 
     /// <summary>The oldest waiting job of the case is claimed and committed, as the job runner would: its file is parsed.</summary>
-    public async Task<Job> RunNextJobAsync(long rows = 10, long rejects = 1, IReadOnlyDictionary<string, long>? reasons = null, long? timeFromFile = null)
+    public async Task<Job> RunNextJobAsync(long rows = 10, long rejects = 1, IReadOnlyDictionary<string, long>? reasons = null, long? timeFromFile = null, string? source = null, int? sourceVersion = null)
     {
         await using var db = Open();
         var now = Clock.GetUtcNow().UtcDateTime;
         var claimed = await JobOperations.ClaimAsync(db, "w:test", Clock) ?? throw new InvalidOperationException("no job waits");
-        var outcome = new JobOutcome(Urlog.Core.Pipeline.InputEnd.Complete(claimed.File.Size, claimed.File.Size), now.AddDays(-2), now.AddDays(-1), HistogramFilled: true, RejectReasons: reasons, TimeFromFileRows: timeFromFile);
+        var outcome = new JobOutcome(Urlog.Core.Pipeline.InputEnd.Complete(claimed.File.Size, claimed.File.Size), now.AddDays(-2), now.AddDays(-1), HistogramFilled: true, RejectReasons: reasons, TimeFromFileRows: timeFromFile, Source: source, SourceVersion: sourceVersion);
         await JobOperations.CompleteAsync(db, Store.Audit, claimed.Job.Id, "w:test", new JobCounts(1, 1, rows, rejects, claimed.File.Size), outcome, Clock);
         return claimed.Job;
     }

@@ -249,8 +249,25 @@ test('a file its source read badly says so in place of the tick, is counted, and
   await expect(page.getByRole('region', { name: 'Events' })).toContainText(/of 300 events/);
   await page.goBack();
 
-  // A person's answer to it: parse the file as text. Nothing is rejected then, and the tick is back.
+  // The same file parsed again as it is set: one request, a second generation from the same source, and the
+  // same answer, since neither the bytes nor a setting changed.
   const again = fileRow(page, 'site.log');
+  const asked = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/reparse'));
+  await again.getByRole('button', { name: 'Parse site.log again' }).click();
+  const answer = await asked;
+  expect(answer.status()).toBe(202);
+  const record = new URL(answer.url()).pathname.replace(/\/reparse$/, '');
+  await expect
+    .poll(async () => ((await (await page.request.get(record)).json()) as { file: { parse_generation: number } }).file.parse_generation, { timeout: 60_000 })
+    .toBe(2);
+  const parsed = ((await (await page.request.get(record)).json()) as { file: { version: number; parsed_by: { source: string; version: number; current_version: number } } }).file;
+  expect(parsed.parsed_by.source).toBe('nginx');
+  expect(parsed.parsed_by.version).toBe(parsed.parsed_by.current_version);
+  expect(parsed.version).toBe(1);
+  await expect(again).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300).', { timeout: 60_000 });
+  await expect(again).not.toContainText('version');
+
+  // A person's answer to it: parse the file as text. Nothing is rejected then, and the tick is back.
   await again.getByRole('button', { name: 'Parse site.log as text' }).click();
   await expect(again).toContainText('override', { timeout: 60_000 });
   await expect(again.locator(tick)).toHaveCount(1, { timeout: 60_000 });
