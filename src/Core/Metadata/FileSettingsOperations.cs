@@ -419,7 +419,8 @@ public static class FileSettingsOperations
 
     /// <summary>
     /// Queues the selected files to be detected again by the job runner, which reads their bytes. The candidates
-    /// are files without an override that are <c>unparsed</c> or went to the fallback source. A file whose result
+    /// are files without an override that are <c>unparsed</c>, went to the fallback source, were given to a source
+    /// that did not know their layout, or were kept as an unknown binary. A file whose result
     /// does not change is not parsed again, so the cost is an upper bound.
     /// </summary>
     public static Task<BulkOutcome> RedetectAsync(MetadataDb db, IAuditWriter audit, AuditActor actor, SourceRules rules, long caseId, FileSelection selection, bool confirm, string? expectedDigest, TimeProvider clock, CancellationToken cancellationToken = default)
@@ -445,9 +446,7 @@ public static class FileSettingsOperations
                     return file.DetectedKind == FileKind.Container ? "container" : Names.Of(file.State);
                 }
 
-                if (!(file.DetectedKind == FileKind.Unparsed
-                    || (file.DetectedKind == FileKind.Log && string.Equals(file.DetectedSource, FormatDetector.GenericSourceId, StringComparison.Ordinal))
-                    || (file.DetectedKind == FileKind.Artifact && string.Equals(file.DetectedFormat, FormatDetector.UnknownBinary, StringComparison.Ordinal))))
+                if (!CaseOverview.CouldReachAnotherParser(file.DetectedKind, file.DetectedSource, file.DetectedLayout, file.DetectedFormat, rules))
                 {
                     return "has_a_parser";
                 }
@@ -514,7 +513,7 @@ public static class FileSettingsOperations
             && (selection.DetectedKind is null || file.DetectedKind == selection.DetectedKind)
             && (selection.DetectedLayout is null || string.Equals(file.DetectedLayout, selection.DetectedLayout, StringComparison.Ordinal))
             && (selection.HostId is null || file.HostId == selection.HostId)
-            && (!selection.StaleDetection || CaseOverview.IsStale(file.DetectedKind, file.DetectedSource, file.DetectedFormat, file.OverrideSource, file.DetectionRegistry, rules.RegistryKey));
+            && (!selection.StaleDetection || CaseOverview.IsStale(file, rules));
     }
 
     /// <summary>SHA-256 over one line per file, <c>id:settings_version</c>, in id order.</summary>

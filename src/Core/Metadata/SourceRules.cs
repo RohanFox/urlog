@@ -16,10 +16,17 @@ public sealed class SourceRules
     {
         ArgumentNullException.ThrowIfNull(catalog);
         var ids = new List<string>();
+        var layouts = new List<string>();
         foreach (var registration in catalog.All)
         {
-            var info = registration.Factory().Info;
+            var source = registration.Factory();
+            var info = source.Info;
             ids.Add(info.Id);
+            if (source is ISniffDetail)
+            {
+                layouts.Add(info.Id);
+            }
+
             _byName[registration.Id] = info;
             foreach (var alias in registration.Aliases)
             {
@@ -29,11 +36,18 @@ public sealed class SourceRules
 
         RegistryKey = DetectionResult.RegistryKeyOf(FormatDetector.Version, ids);
         SourceIds = ids;
+        LayoutSources = layouts;
         CheckOptions = checkOptions;
     }
 
     /// <summary>The ids of the registered sources, in registration order.</summary>
     public IReadOnlyList<string> SourceIds { get; }
+
+    /// <summary>
+    /// The ids of the sources that report a layout with their score. A record that names one of them without a
+    /// layout was made when the source took a file whose layout it did not know.
+    /// </summary>
+    public IReadOnlyList<string> LayoutSources { get; }
 
     /// <summary>The key of a detection record this build would write.</summary>
     public string RegistryKey { get; }

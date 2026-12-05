@@ -75,6 +75,7 @@ public static class CaseOverview
         // adds up; nothing of a record crosses into this process but the sums of its group.
         var generic = FormatDetector.GenericSourceId;
         var unknownBinary = FormatDetector.UnknownBinary;
+        var layoutSources = rules.LayoutSources.ToList();
         // The thresholds of ParseQuality, as the store compares them.
         const int notUnderstood = ParseQuality.NotUnderstoodPercent;
         const int rejectsHigh = ParseQuality.RejectsHighPercent;
@@ -104,7 +105,7 @@ public static class CaseOverview
                 Future = g.Sum(f => f.FutureRows > 0 ? 1 : 0),
                 YearAssumed = g.Sum(f => f.YearAssumed ? 1 : 0),
                 YearAssumedNoOverride = g.Sum(f => f.YearAssumed && f.OverrideSource == null ? 1 : 0),
-                Stale = g.Sum(f => f.OverrideSource == null && (f.DetectionRegistry == null || f.DetectionRegistry != registryKey) && (f.DetectedKind == FileKind.Unparsed || (f.DetectedKind == FileKind.Log && f.DetectedSource == generic) || (f.DetectedKind == FileKind.Artifact && f.DetectedFormat == unknownBinary)) ? 1 : 0),
+                Stale = g.Sum(f => f.OverrideSource == null && (f.DetectionRegistry == null || f.DetectionRegistry != registryKey) && (f.DetectedKind == FileKind.Unparsed || (f.DetectedKind == FileKind.Log && (f.DetectedSource == generic || (f.DetectedLayout == null && layoutSources.Contains(f.DetectedSource!)))) || (f.DetectedKind == FileKind.Artifact && f.DetectedFormat == unknownBinary)) ? 1 : 0),
                 ControlBytes = g.Sum(f => f.DetectedControlBytes ? 1 : 0),
                 Pending = g.Sum(f => (f.ParsedSettingsVersion ?? 1) != f.SettingsVersion ? 1 : 0),
                 NoHistogram = g.Sum(f => f.HistogramGeneration == null || f.HistogramGeneration != f.ParseGeneration ? 1 : 0),
@@ -226,15 +227,38 @@ public static class CaseOverview
 
     /// <summary>
     /// True for a file that could reach a parser it has not got: no override, taken for <c>unparsed</c>, sent to
-    /// the fallback source, or kept as an unknown binary (which another build's rule may read as text), by a
-    /// detector that is not this build's.
+    /// the fallback source, given to a source that did not know its layout (an older detector queued such a file
+    /// for that source, which rejected every line), or kept as an unknown binary (which another build's rule may
+    /// read as text), by a detector that is not this build's.
     /// </summary>
-    public static bool IsStale(FileKind? kind, string? detectedSource, string? detectedFormat, string? overrideSource, string? registry, string registryKey) =>
-        overrideSource is null
-        && (kind == FileKind.Unparsed
+    public static bool IsStale(EvidenceFile file, SourceRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(rules);
+        return IsStale(file.DetectedKind, file.DetectedSource, file.DetectedLayout, file.DetectedFormat, file.OverrideSource, file.DetectionRegistry, rules);
+    }
+
+    public static bool IsStale(FileKind? kind, string? detectedSource, string? detectedLayout, string? detectedFormat, string? overrideSource, string? registry, SourceRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        return overrideSource is null
+            && CouldReachAnotherParser(kind, detectedSource, detectedLayout, detectedFormat, rules)
+            && !string.Equals(registry, rules.RegistryKey, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// What a detection record must say for another detector to have something to add: the file is
+    /// <c>unparsed</c>, went to the fallback source, was given to a source with layouts that named none, or was
+    /// kept as an unknown binary. The files a person may ask to have detected again.
+    /// </summary>
+    public static bool CouldReachAnotherParser(FileKind? kind, string? detectedSource, string? detectedLayout, string? detectedFormat, SourceRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        return kind == FileKind.Unparsed
             || (kind == FileKind.Log && string.Equals(detectedSource, FormatDetector.GenericSourceId, StringComparison.Ordinal))
-            || (kind == FileKind.Artifact && string.Equals(detectedFormat, FormatDetector.UnknownBinary, StringComparison.Ordinal)))
-        && !string.Equals(registry, registryKey, StringComparison.Ordinal);
+            || (kind == FileKind.Log && detectedLayout is null && detectedSource is not null && rules.LayoutSources.Contains(detectedSource, StringComparer.Ordinal))
+            || (kind == FileKind.Artifact && string.Equals(detectedFormat, FormatDetector.UnknownBinary, StringComparison.Ordinal));
+    }
 
     private static DateTime? Least(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : a < b ? a : b;
 

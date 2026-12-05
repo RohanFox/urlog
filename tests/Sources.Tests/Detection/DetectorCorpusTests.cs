@@ -54,7 +54,8 @@ public sealed class DetectorCorpusTests
                 Assert.InRange(result.Confidence, FormatDetector.ProbableAt, 1f);
                 break;
             case ConfidenceBand.Fallback:
-                Assert.True(result.Confidence < FormatDetector.ProbableAt, $"fallback with a score of {result.Confidence}");
+                // A file whose best source has no layout for it keeps that source's score.
+                Assert.True(result.Confidence < FormatDetector.ProbableAt || result.Flags.Contains(FormatDetector.FlagLayoutUnknown), $"fallback with a score of {result.Confidence}");
                 Assert.Equal(FormatDetector.GenericSourceId, result.SourceId);
                 break;
             default:

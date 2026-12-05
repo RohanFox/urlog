@@ -189,12 +189,11 @@ test('a file that is not text is kept with its reason, counted, and parsed as te
   await expect(row.getByRole('button', { name: /Parse/ })).toHaveCount(0);
 });
 
-/** Access lines in a layout of a site's own: a token after the address and fields behind the user agent. No built-in layout fits them. */
-function siteLayoutLog(lines: number): Buffer {
+/** Access lines with the user agent before the status: the time in brackets and the quoted request are there, and no layout of the nginx source reads the rest. */
+function reorderedLog(lines: number): Buffer {
   const text: string[] = [];
   for (let i = 0; i < lines; i++) {
-    const code = i % 10 === 9 ? '-' : ['RO', 'DE', 'US', 'FR'][i % 4];
-    text.push(`203.0.113.${(i % 200) + 1} ${code} - - [01/Mar/2026:00:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} +0200] "GET /site/${i} HTTP/1.1" 200 ${512 + i} "-" "curl/8.11.0" "-" "www.example.com" 0.004 0.003 443 ${512 + i} TLSv1.3 - MISS\n`);
+    text.push(`203.0.113.${(i % 200) + 1} - - [01/Mar/2026:00:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} +0200] "GET /site/${i} HTTP/1.1" "curl/8.11.0" 200 ${512 + i}\n`);
   }
   return Buffer.from(text.join(''));
 }
@@ -214,16 +213,34 @@ function mostlyGoodLog(good: number, bad: number): Buffer {
 test('a file its source read badly says so in place of the tick, is counted, and leads to its rejected lines', async ({ page }) => {
   await openCase(page);
   await page.getByLabel('Files to add').setInputFiles([
-    { name: 'site.log', mimeType: 'text/plain', buffer: siteLayoutLog(300) },
+    { name: 'site.log', mimeType: 'text/plain', buffer: reorderedLog(300) },
     { name: 'mostly.log', mimeType: 'text/plain', buffer: mostlyGoodLog(3000, 150) },
     { name: 'worker.out', mimeType: 'text/plain', buffer: Buffer.from(Array.from({ length: 200 }, (_, i) => `worker ${i} started, queue depth ${(i * 3) % 17}\n`).join('')) },
   ]);
 
-  // Every line rejected: the file is parsed, and what stands in its row is what the source made of it.
+  // The nginx source has the shape of these lines and no layout for them. It would reject every one, so the
+  // file is read as text, each line with its time, and its row says why.
   const site = fileRow(page, 'site.log');
-  await expect(site).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300). They are kept as plain lines, each with the time read from it where it has one.', { timeout: 60_000 });
-  await expect(site).toContainText('probable');
   const tick = 'path[d="M5 12.5 10 17.5 19 7.5"]';
+  await expect(site).toContainText('layout not known, read as text', { timeout: 60_000 });
+  await expect(site).toContainText('generic');
+  await expect(site.locator(tick)).toHaveCount(1, { timeout: 60_000 });
+  await expect(site).not.toContainText('Not understood');
+
+  // A person names the nginx source for it all the same, through the route the interface uses. Every line is
+  // rejected then: the file is parsed, and what stands in its row is what the source made of it.
+  const caseId = new URL(page.url()).pathname.split('/').pop() ?? '';
+  const me = (await (await page.request.get('/api/v1/auth/me')).json()) as { csrf_token: string };
+  const listed = ((await (await page.request.get(`/api/v1/cases/${caseId}/files?q=site.log`)).json()) as { files: Array<{ id: number; version: number }> }).files[0];
+  if (listed === undefined) {
+    throw new Error('site.log is not in the file list');
+  }
+  const named = await page.request.put(`/api/v1/cases/${caseId}/files/${listed.id}/override`, { headers: { 'X-CSRF-Token': me.csrf_token, 'If-Match': String(listed.version) }, data: { source: 'nginx' } });
+  expect(named.status()).toBe(202);
+  await page.reload();
+  await expect(site).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300). They are kept as plain lines, each with the time read from it where it has one.', { timeout: 60_000 });
+  await expect(site).toContainText('override');
+  await expect(site).not.toContainText('layout not known');
   await expect(site.locator(tick)).toHaveCount(0);
   await expect(fileRow(page, 'sample.log').locator(tick)).toHaveCount(1);
 
@@ -249,7 +266,7 @@ test('a file its source read badly says so in place of the tick, is counted, and
   await expect(page.getByRole('region', { name: 'Events' })).toContainText(/of 300 events/);
   await page.goBack();
 
-  // The same file parsed again as it is set: one request, a second generation from the same source, and the
+  // The same file parsed again as it is set: one request, another generation from the same source, and the
   // same answer, since neither the bytes nor a setting changed.
   const again = fileRow(page, 'site.log');
   const asked = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/reparse'));
@@ -259,11 +276,12 @@ test('a file its source read badly says so in place of the tick, is counted, and
   const record = new URL(answer.url()).pathname.replace(/\/reparse$/, '');
   await expect
     .poll(async () => ((await (await page.request.get(record)).json()) as { file: { parse_generation: number } }).file.parse_generation, { timeout: 60_000 })
-    .toBe(2);
+    .toBe(3);
   const parsed = ((await (await page.request.get(record)).json()) as { file: { version: number; parsed_by: { source: string; version: number; current_version: number } } }).file;
   expect(parsed.parsed_by.source).toBe('nginx');
   expect(parsed.parsed_by.version).toBe(parsed.parsed_by.current_version);
-  expect(parsed.version).toBe(1);
+  // Naming the source raised the version of the file's settings; parsing it again did not.
+  expect(parsed.version).toBe(listed.version + 1);
   await expect(again).toContainText('Not understood: nginx could read none of the lines (no layout fits: 300).', { timeout: 60_000 });
   await expect(again).not.toContainText('version');
 

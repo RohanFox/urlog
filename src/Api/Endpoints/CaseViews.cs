@@ -64,7 +64,7 @@ internal static class CaseViews
         var own = SourceOptionSet.Parse(file.OverrideOptions);
         var effective = SourceOptionSet.Effective(file.OverrideOptions, host?.SourceOptions);
         var from = effective.Keys.ToDictionary(k => k, k => own.ContainsKey(k) ? "file" : "host", StringComparer.Ordinal);
-        var stale = CaseOverview.IsStale(file.DetectedKind, file.DetectedSource, file.DetectedFormat, file.OverrideSource, file.DetectionRegistry, rules.RegistryKey);
+        var stale = CaseOverview.IsStale(file, rules);
         var applied = !parsed || (file.ParsedSettingsVersion ?? 1) == file.SettingsVersion;
         active.TryGetValue(file.Id, out var job);
         var isLog = file.State is FileState.Received or FileState.Parsed or FileState.Failed && !(file.DetectedKind == FileKind.Container && file.OverrideSource is null);
@@ -82,6 +82,7 @@ internal static class CaseViews
         Flag(flags, "future_dated", parsed && file.FutureRows > 0);
         Flag(flags, "detection_stale", stale);
         Flag(flags, "control_bytes", isLog && file.DetectedControlBytes);
+        Flag(flags, FormatDetector.FlagLayoutUnknown, isLog && file.OverrideSource is null && DetectionFlag(file.Detection, FormatDetector.FlagLayoutUnknown));
         Flag(flags, "reparse_pending", !applied);
         Flag(flags, "seen_elsewhere", file.SeenPaths is { Length: > 0 });
         Flag(flags, ParseQuality.NotUnderstoodFlag, parsed && ParseQuality.NotUnderstood(file.RowCount, file.RejectCount));
@@ -158,6 +159,19 @@ internal static class CaseViews
     /// <summary>The band of the stored detection record (<c>confident</c>, <c>probable</c>, <c>fallback</c>, <c>none</c>); null without a record.</summary>
     private static string? Band(string? detection) =>
         Json(detection) is { ValueKind: JsonValueKind.Object } record && record.TryGetProperty("band", out var band) && band.ValueKind == JsonValueKind.String ? band.GetString() : null;
+
+    /// <summary>True when the stored detection record carries <paramref name="flag"/>.</summary>
+    private static bool DetectionFlag(string? detection, string flag)
+    {
+        // Most records carry no flag; the text is searched before it is parsed.
+        if (detection is null || !detection.Contains(flag, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return Json(detection) is { ValueKind: JsonValueKind.Object } record && record.TryGetProperty("flags", out var flags) && flags.ValueKind == JsonValueKind.Array
+            && flags.EnumerateArray().Any(f => f.ValueKind == JsonValueKind.String && f.ValueEquals(flag));
+    }
 
     /// <summary>A list and not an object: the reason is a value the rows carry, and the names of an object are rewritten on the way out.</summary>
     private static List<RejectReasonResponse>? Reasons(string? stored) =>

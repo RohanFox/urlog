@@ -345,16 +345,39 @@ public sealed class FormatDetectorTests
     }
 
     [Fact]
-    public void AnUnknownLayoutIsAProbableLogThatSaysWhatToSet()
+    public void AFileWhoseBestSourceHasNoLayoutForItGoesToTheGenericSourceWithTheScoreKept()
     {
-        var result = Detect(Text, "a.log", new Layouts("layouts", 0.6f, null, known: false));
+        // The source would reject every line, so it does not get the file.
+        var result = Detect(Text, "a.log", new Layouts("layouts", 0.6f, null, known: false), new Scored("alpha", 0.55f));
 
         Assert.Equal(FileKind.Log, result.Kind);
-        Assert.Equal("layouts", result.SourceId);
-        Assert.Equal(ConfidenceBand.Probable, result.Band);
+        Assert.Equal(FormatDetector.GenericSourceId, result.SourceId);
+        Assert.Equal(ConfidenceBand.Fallback, result.Band);
+        Assert.Equal(0.6f, result.Confidence);
         Assert.Null(result.Layout);
-        Assert.False(result.LayoutKnown);
-        Assert.Contains("no built-in layout fits", result.Message, StringComparison.Ordinal);
+        Assert.Equal([FormatDetector.FlagLayoutUnknown], result.Flags.ToArray());
+        Assert.Contains(new SourceScore("layouts", 0.6f, null, false), result.Scores);
+        Assert.Contains("layouts: the lines have the shape but no layout it knows fits", result.Message, StringComparison.Ordinal);
+
+        using var json = System.Text.Json.JsonDocument.Parse(result.ToJson());
+        Assert.Equal("layout_unknown", json.RootElement.GetProperty("flags")[0].GetString());
+        Assert.Equal("generic", json.RootElement.GetProperty("source").GetString());
+    }
+
+    [Fact]
+    public void AnUnknownLayoutAtAConfidentScoreAndOneWithControlBytesGoTheSameWay()
+    {
+        var confident = Detect(Text, "a.log", new Layouts("layouts", 0.9f, null, known: false));
+        Assert.Equal((FormatDetector.GenericSourceId, ConfidenceBand.Fallback), (confident.SourceId, confident.Band));
+        Assert.Contains(FormatDetector.FlagLayoutUnknown, confident.Flags);
+
+        byte[] bell = [.. Text, 0x07, (byte)'\n'];
+        var flagged = Detect(bell, "a.log", new Layouts("layouts", 0.6f, null, known: false));
+        Assert.Equal(FormatDetector.GenericSourceId, flagged.SourceId);
+        Assert.Equal([FormatDetector.FlagBinaryBytes, FormatDetector.FlagLayoutUnknown], flagged.Flags.Order(StringComparer.Ordinal).ToArray());
+
+        // A name that says "not a log" still wins below the confident score, as for any source.
+        Assert.Equal(FileKind.Artifact, Detect(Text, "a.cfg", new Layouts("layouts", 0.6f, null, known: false)).Kind);
     }
 
     [Fact]

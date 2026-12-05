@@ -38,13 +38,13 @@ internal static class FixtureWriter
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         var w = new Writer(new Rng(15));
         Group(files, "nginx", w.Nginx(),
-            "Synthetic nginx and Apache access logs in the shapes real exports have: the built-in layouts, rotated and\ncompressed names, CRLF, a BOM, IPv6 clients, and a custom `log_format` no built-in fits (probable, layout unknown).");
+            "Synthetic nginx and Apache access logs in the shapes real exports have: the built-in layouts, rotated and\ncompressed names, CRLF, a BOM, IPv6 clients, and a custom `log_format` no built-in fits (read by `generic`, flag `layout_unknown`).");
         Group(files, "syslog", w.Syslog(),
             "Synthetic syslog files: RFC 3164 with and without a PRI, the rsyslog ISO form, RFC 5424 with structured data, a\nsequence-numbered network device, the usual file names and rotations, three compressions, CRLF, a BOM and UTF-16\nwith and without one.");
         Group(files, "generic", w.Generic(),
             "Synthetic application logs that no source claims: each timestamp shape the generic source reads, stack traces,\nlines with no timestamp at all, Latin-1, UTF-16, and the formats that get their own source later (JSON lines, CSV).\nAll of them must fall back to `generic`.");
         Group(files, "adversarial", w.Adversarial(),
-            "Synthetic files built to mislead the detector: logs with artifact names, an artifact with a log name, mixed formats,\nbinary bytes inside a log, damaged and doubled compression, empty files, text that starts like a binary signature,\nand a UTF-16 Event Viewer XML export (generic until the Windows event sources exist). A gzip cut short decodes\nwithout an error up to the cut, so `truncated.log.gz` carries no flag: the detector cannot see the cut.");
+            "Synthetic files built to mislead the detector: logs with artifact names, an artifact with a log name, mixed formats,\nbinary bytes inside a log, damaged and doubled compression, empty files, text that starts like a binary signature,\naccess lines whose fields stand in an order no layout has (read by `generic`, flag `layout_unknown`),\nand a UTF-16 Event Viewer XML export (generic until the Windows event sources exist). A gzip cut short decodes\nwithout an error up to the cut, so `truncated.log.gz` carries no flag: the detector cannot see the cut.");
         Group(files, "artifact", Writer.Artifacts(),
             "Stubs of files that are not logs: a signature plus padding (nothing executable or readable as the real format),\nsmall real zips for the zip-based documents, and text files that are artifacts by extension only.");
         Group(files, "journal", Writer.Unparsed(),
@@ -188,8 +188,9 @@ internal static class FixtureWriter
                 N("apache-common.log.gz", FixtureContainers.Gzip(Text(Lines(20, Common))), "common", containers: "gzip"),
                 N("ingress-nginx.log", Text(Lines(20, Ingress)), "ingress-nginx"),
                 N("ingress-nginx-crlf.log", Text(Lines(20, Ingress), "\r\n"), "ingress-nginx"),
-                N("proxy-custom-format.log", Text(Lines(20, Custom)), "unknown", "probable"),
-                N("proxy-custom-format.log.gz", FixtureContainers.Gzip(Text(Lines(20, Custom))), "unknown", "probable", "gzip"),
+                // The source has the shape and no layout for it, so the generic source reads the file.
+                new("proxy-custom-format.log", Text(Lines(20, Custom)), "log", "generic", "fallback", "-", "utf8", "-", "-", "layout_unknown"),
+                new("proxy-custom-format.log.gz", FixtureContainers.Gzip(Text(Lines(20, Custom))), "log", "generic", "fallback", "-", "utf8", "gzip", "-", "layout_unknown"),
             ];
         }
 
@@ -382,6 +383,17 @@ internal static class FixtureWriter
             var combined = Encoding.ASCII.GetBytes(access.ToString());
             byte[] nginxBell = [.. combined[..300], 0x07, .. combined[300..]];
 
+            // Access lines with the user agent before the status: the bracketed time and the quoted request are
+            // there, and no layout of the nginx source reads the rest.
+            var reordered = new StringBuilder();
+            for (var i = 0; i < 24; i++)
+            {
+                reordered.Append(CultureInfo.InvariantCulture, $"203.0.113.{20 + i} - - [07/Nov/2026:06:40:{i:00} +0000] \"GET /catalog/{i} HTTP/1.1\" \"curl/8.5.0\" {(i % 5 == 0 ? 404 : 200)} {900 + (i * 13)}\n");
+            }
+
+            var otherOrder = Encoding.ASCII.GetBytes(reordered.ToString());
+            byte[] otherOrderBell = [.. otherOrder[..200], 0x07, .. otherOrder[200..]];
+
             return
             [
                 Log("text-with-one-nul.log", oneNul, "generic", "fallback", flags: "binary_bytes"),
@@ -417,6 +429,9 @@ internal static class FixtureWriter
                 Art("startup-script", "#!/bin/sh\nset -e\nexec /usr/local/bin/app --config /etc/app.conf\n"u8.ToArray(), "script"),
                 Art("index.php", "<?php\necho 'hello';\n"u8.ToArray(), "php"),
                 Art("page-without-extension", "\n<!DOCTYPE html>\n<html><head><title>status</title></head><body>ok</body></html>\n"u8.ToArray(), "html"),
+                Log("access-fields-in-another-order.log", otherOrder, "generic", "fallback", flags: "layout_unknown"),
+                Log("access-fields-in-another-order-with-a-bell.log", otherOrderBell, "generic", "fallback", flags: "binary_bytes,layout_unknown"),
+                Log("access-fields-in-another-order.log.gz", FixtureContainers.Gzip(otherOrder), "generic", "fallback", containers: "gzip", flags: "layout_unknown"),
             ];
         }
 

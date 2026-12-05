@@ -30,7 +30,8 @@ public sealed record DetectionInput(string FileName, long FileLength, IReadOnlyD
 /// Order: empty, packet capture, compression, zip and tar, EVTX and the binary journal, artifact signatures, the
 /// encoding, text that is a script or a page by its first line, then every source's score. A top score of 0.8 or
 /// more is a log whatever the file is called. Below that an artifact extension makes it an artifact; 0.5 and above
-/// is a probable log. Below 0.5 the content decides between the generic source and an artifact: control bytes
+/// is a probable log. A best source that reports no layout would reject every line, so its file goes to the generic
+/// source with the flag <c>layout_unknown</c> and the score kept. Below 0.5 the content decides between the generic source and an artifact: control bytes
 /// alone never make a text file "not a log". The file is text when any sampled window reads as text
 /// (<see cref="TextProbe.Read"/>): its start, its end, or a window further in, which are looked at only when the
 /// start does not read as text. A log that holds control bytes anywhere in what was sampled carries the flag
@@ -41,7 +42,7 @@ public sealed record DetectionInput(string FileName, long FileLength, IReadOnlyD
 public static class FormatDetector
 {
     /// <summary>Bumped when a rule changes what an existing file would be detected as.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     public const string GenericSourceId = "generic";
 
@@ -59,6 +60,9 @@ public static class FormatDetector
     public const string FlagBinaryBytes = "binary_bytes";
 
     public const string FlagDecodeError = "decode_error";
+
+    /// <summary>On a file the generic source reads because the best source has its shape and none of its layouts fits.</summary>
+    public const string FlagLayoutUnknown = "layout_unknown";
 
     private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
@@ -254,7 +258,7 @@ public static class FormatDetector
         seed = seed with { Scores = scores.ToImmutable(), Confidence = bestScore, BinaryShare = share };
         var artifactExtension = ArtifactExtensions.IsArtifact(extension);
 
-        if (best is not null && bestScore >= ConfidentAt)
+        if (best is not null && bestScore >= ConfidentAt && best.LayoutKnown)
         {
             var flags = seed.Flags;
             var message = seed.Message;
@@ -277,7 +281,24 @@ public static class FormatDetector
 
         if (best is not null && bestScore >= ProbableAt)
         {
-            return AsLog(seed, best, ConfidenceBand.Probable, seed.Flags, seed.Message, binary, share);
+            if (best.LayoutKnown)
+            {
+                return AsLog(seed, best, ConfidenceBand.Probable, seed.Flags, seed.Message, binary, share);
+            }
+
+            // The source would reject every line. The generic source reads each with its time, and the record
+            // keeps the score, so a build whose source knows the layout finds the file again.
+            var unknown = seed with
+            {
+                Kind = FileKind.Log,
+                SourceId = GenericSourceId,
+                Band = ConfidenceBand.Fallback,
+                LayoutKnown = true,
+                Basis = DetectionBasis.Sniff,
+                Flags = seed.Flags.Add(FlagLayoutUnknown),
+                Message = Join(seed.Message, $"{best.SourceId}: the lines have the shape but no layout it knows fits; read as plain lines until the source's format option is set"),
+            };
+            return binary ? Flagged(unknown, share, null) : unknown;
         }
 
         // No source took it. It is text for the generic source when any window of it reads as text: the start,
@@ -333,11 +354,6 @@ public static class FormatDetector
         {
             flags = flags.Add(FlagBinaryBytes);
             message = Join(message, string.Create(CultureInfo.InvariantCulture, $"holds control bytes ({share * 100:F1} % of the sample)"));
-        }
-
-        if (!best.LayoutKnown)
-        {
-            message = Join(message, $"{best.SourceId}: the lines have the shape but no built-in layout fits; set the source's format option");
         }
 
         return seed with

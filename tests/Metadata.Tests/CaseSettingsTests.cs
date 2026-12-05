@@ -794,7 +794,7 @@ public sealed class CaseSettingsTests
         await scene.Store.MigrateAsync(Ct);
         await using var after = scene.Open();
         Assert.Equal(["1:generic,nginx,syslog", string.Empty, null], (await after.Files.AsNoTracking().OrderBy(f => f.Id).Select(f => f.DetectionRegistry).ToListAsync(Ct)).ToArray());
-        Assert.Equal("2:generic,nginx,syslog", scene.Rules.RegistryKey);
+        Assert.Equal("3:generic,nginx,syslog", scene.Rules.RegistryKey);
     }
 
     [Fact]
@@ -827,12 +827,12 @@ public sealed class CaseSettingsTests
             f.DetectionRegistry = scene.Rules.RegistryKey;
         });
 
-        Assert.True(CaseOverview.IsStale(FileKind.Artifact, null, FormatDetector.UnknownBinary, null, OldRegistry, scene.Rules.RegistryKey));
+        Assert.True(CaseOverview.IsStale(FileKind.Artifact, null, null, FormatDetector.UnknownBinary, null, OldRegistry, scene.Rules));
         // A file with a signature or a name of its own is what it is under any rule; one this build looked at is current;
         // one a person named a source for is theirs.
-        Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, "pdf", null, OldRegistry, scene.Rules.RegistryKey));
-        Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, FormatDetector.UnknownBinary, null, scene.Rules.RegistryKey, scene.Rules.RegistryKey));
-        Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, FormatDetector.UnknownBinary, "generic", OldRegistry, scene.Rules.RegistryKey));
+        Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, null, "pdf", null, OldRegistry, scene.Rules));
+        Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, null, FormatDetector.UnknownBinary, null, scene.Rules.RegistryKey, scene.Rules));
+        Assert.False(CaseOverview.IsStale(FileKind.Artifact, null, null, FormatDetector.UnknownBinary, "generic", OldRegistry, scene.Rules));
 
         var overview = await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct);
         Assert.Equal(1, overview.Flags["detection_stale"]);
@@ -849,6 +849,50 @@ public sealed class CaseSettingsTests
         var after = await JobOperations.RecordRedetectAsync(db, scene.Audit, claimed.Job.Id, "w:1", detection, Ct);
         Assert.Equal((FileKind.Log, "generic", null, true, FileState.Received), (after.DetectedKind!.Value, after.DetectedSource, after.DetectedFormat, after.DetectedControlBytes, after.State));
         _ = (pdf, unknownNow);
+    }
+
+    [Fact]
+    public async Task AFileAnOlderDetectorGaveToASourceThatDidNotKnowItsLayoutIsStaleAndIsDetectedAgainWhenAsked()
+    {
+        // The older rule queued such a file for the source, which rejected every line of it.
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        const string OldRegistry = "2:generic,nginx,syslog";
+        var unknown = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", edit: f =>
+        {
+            f.DetectedConfidence = 0.6f;
+            f.DetectionRegistry = OldRegistry;
+        });
+        var combined = await scene.ParsedAsync(db, "b", "other.log", source: "nginx", edit: f =>
+        {
+            f.DetectedLayout = "combined";
+            f.DetectionRegistry = OldRegistry;
+        });
+        // A source without layouts never names one.
+        var syslog = await scene.ParsedAsync(db, "c", "messages", source: "syslog", edit: f => f.DetectionRegistry = OldRegistry);
+        var named = await scene.ParsedAsync(db, "d", "named.log", source: "nginx", edit: f =>
+        {
+            f.OverrideSource = "nginx";
+            f.DetectionRegistry = OldRegistry;
+        });
+        var current = await scene.ParsedAsync(db, "e", "now.log", source: "nginx", edit: f => f.DetectionRegistry = scene.Rules.RegistryKey);
+
+        Assert.Equal(["nginx"], scene.Rules.LayoutSources);
+        Assert.Equal([true, false, false, false, false], new[] { unknown, combined, syslog, named, current }.Select(f => CaseOverview.IsStale(f, scene.Rules)).ToArray());
+        Assert.Equal(1, (await CaseOverview.ReadAsync(db, scene.CaseId, scene.Rules, Ct)).Flags["detection_stale"]);
+
+        var preview = await FileSettingsOperations.RedetectAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, new FileSelection { StaleDetection = true }, false, null, scene.Clock, Ct);
+        Assert.Equal((1, 1), (preview.Matched, preview.Changed));
+        var made = await FileSettingsOperations.RedetectAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, new FileSelection { StaleDetection = true }, true, preview.Digest, scene.Clock, Ct);
+        Assert.Equal(1, made.Jobs);
+
+        // The runner's write: this build's detector sends the file to the generic source and keeps the score.
+        var claimed = (await JobOperations.ClaimAsync(db, "w:1", Now, Ct))!;
+        Assert.Equal(unknown.Id, claimed.Job.FileId);
+        var detection = new DetectionResult { Kind = FileKind.Log, SourceId = "generic", Confidence = 0.6f, Band = ConfidenceBand.Fallback, Flags = [FormatDetector.FlagLayoutUnknown], RegisteredSources = ["generic", "nginx", "syslog"] };
+        var after = await JobOperations.RecordRedetectAsync(db, scene.Audit, claimed.Job.Id, "w:1", detection, Ct);
+        Assert.Equal((FileKind.Log, "generic", 0.6f, scene.Rules.RegistryKey), (after.DetectedKind!.Value, after.DetectedSource, after.DetectedConfidence, after.DetectionRegistry));
+        Assert.False(CaseOverview.IsStale(after, scene.Rules));
     }
 
     [Fact]
@@ -935,6 +979,22 @@ public sealed class CaseSettingsTests
         public void Parse(ReadOnlySequence<byte> framedChunk, ParseContext ctx, IBatchWriter batch) => throw new NotSupportedException();
     }
 
+    /// <summary>A source that reports a layout with its score, as the nginx source does.</summary>
+    private sealed class LayoutSource(string id, int version) : ILogSource, ISniffDetail
+    {
+        public SourceInfo Info { get; } = new(id, [], id, version);
+
+        public Framing Framing => Framing.Line;
+
+        public FieldSchema Schema { get; } = new(1, [EventColumn.Ts, EventColumn.Raw]);
+
+        public float Sniff(ReadOnlySpan<byte> head, ReadOnlySpan<byte> tail, SniffContext ctx) => 0f;
+
+        public SniffDetail SniffDetailed(ReadOnlySpan<byte> head, ReadOnlySpan<byte> tail, SniffContext ctx, IReadOnlyDictionary<string, string>? options) => default;
+
+        public void Parse(ReadOnlySequence<byte> framedChunk, ParseContext ctx, IBatchWriter batch) => throw new NotSupportedException();
+    }
+
     /// <summary>One active case owned by alice, three registered sources, and the helpers that put files into a state.</summary>
     private sealed class Scene : IAsyncDisposable
     {
@@ -948,7 +1008,7 @@ public sealed class CaseSettingsTests
             var catalog = new SourceCatalog();
             catalog.Add(
             [
-                new SourceRegistration("nginx", ImmutableArray<string>.Empty, () => new NamedSource("nginx", naive: false, version: NginxVersion)),
+                new SourceRegistration("nginx", ImmutableArray<string>.Empty, () => new LayoutSource("nginx", NginxVersion)),
                 new SourceRegistration("syslog", ImmutableArray<string>.Empty, () => new NamedSource("syslog", naive: true)),
                 new SourceRegistration("generic", ["raw"], () => new NamedSource("generic", naive: true)),
             ]);

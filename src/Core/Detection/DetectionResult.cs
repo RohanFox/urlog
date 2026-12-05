@@ -25,7 +25,10 @@ public enum FileKind
     Rejected,
 }
 
-/// <summary>How far the winning source's score carries: 0.8 and above, 0.5 up to 0.8, or the generic fallback.</summary>
+/// <summary>
+/// How far the winning source's score carries: 0.8 and above, 0.5 up to 0.8, or the generic fallback (no score of
+/// 0.5, or a best source that reports no layout).
+/// </summary>
 public enum ConfidenceBand
 {
     None,
@@ -71,7 +74,10 @@ public sealed record DetectionResult
     /// <summary>The winning source's layout name, null when it has none or could not tell.</summary>
     public string? Layout { get; init; }
 
-    /// <summary>False with a winner that has layouts means "this source, layout unknown".</summary>
+    /// <summary>
+    /// True on every log record this detector writes. False on a record of a detector before version 3 whose
+    /// winner had the file's shape and no layout for it; such a file now goes to the generic source.
+    /// </summary>
     public bool LayoutKnown { get; init; }
 
     /// <summary>Every registered source except the fallback, in registration order.</summary>
@@ -90,7 +96,7 @@ public sealed record DetectionResult
 
     public DetectionBasis Basis { get; init; }
 
-    /// <summary><c>extension_mismatch</c>, <c>binary_bytes</c>, <c>decode_error</c>.</summary>
+    /// <summary><c>extension_mismatch</c>, <c>binary_bytes</c>, <c>decode_error</c>, <c>layout_unknown</c>.</summary>
     public ImmutableArray<string> Flags { get; init; } = [];
 
     /// <summary>The artifact extension of a file that is a log by content, without the dot; null otherwise.</summary>

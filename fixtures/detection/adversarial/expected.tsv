@@ -32,3 +32,6 @@ random-bytes.dat	artifact	-	none	-	utf8	-	unknown-binary	-
 startup-script	artifact	-	none	-	utf8	-	script	-
 index.php	artifact	-	none	-	utf8	-	php	-
 page-without-extension	artifact	-	none	-	utf8	-	html	-
+access-fields-in-another-order.log	log	generic	fallback	-	utf8	-	-	layout_unknown
+access-fields-in-another-order-with-a-bell.log	log	generic	fallback	-	utf8	-	-	binary_bytes,layout_unknown
+access-fields-in-another-order.log.gz	log	generic	fallback	-	utf8	gzip	-	layout_unknown

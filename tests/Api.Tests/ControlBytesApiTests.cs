@@ -47,6 +47,49 @@ public sealed class ControlBytesApiTests
     }
 
     [Fact]
+    public async Task AFileReadAsTextBecauseItsSourceKnewNoLayoutSaysSoAndAnOlderRecordOfThatKindIsStale()
+    {
+        var (factory, alice, caseId) = await SceneAsync();
+        await using var _ = factory;
+        using var __ = alice;
+        var record = new DetectionResult { Kind = FileKind.Log, SourceId = "generic", Confidence = 0.6f, Band = ConfidenceBand.Fallback, Flags = [FormatDetector.FlagLayoutUnknown], RegisteredSources = ["generic", "nginx", "syslog"] };
+        await factory.AddFileAsync(caseId, "site.log", "a", f =>
+        {
+            f.DetectedSource = "generic";
+            f.DetectedConfidence = 0.6f;
+            f.Detection = record.ToJson();
+            f.DetectionRegistry = record.RegistryKey;
+        });
+        // What the detector before this rule wrote for such a file: the source, and no layout.
+        await factory.AddFileAsync(caseId, "older.log", "b", f =>
+        {
+            f.DetectedSource = "nginx";
+            f.DetectedConfidence = 0.6f;
+            f.DetectionRegistry = "2:generic,nginx,syslog";
+        });
+        await factory.AddFileAsync(caseId, "named.log", "c", f =>
+        {
+            f.DetectedSource = "generic";
+            f.Detection = record.ToJson();
+            f.DetectionRegistry = record.RegistryKey;
+            f.OverrideSource = "syslog";
+        });
+
+        var files = (await ApiClient.ReadAsync<JsonElement>(await alice.GetAsync($"/api/v1/cases/{caseId}/files"))).GetProperty("files");
+        string[] Flags(int i) => [.. files[i].GetProperty("flags").EnumerateArray().Select(f => f.GetString()!)];
+        Assert.Contains("layout_unknown", Flags(0));
+        Assert.DoesNotContain("detection_stale", Flags(0));
+        Assert.Equal(("generic", "fallback"), (files[0].GetProperty("detection").GetProperty("source").GetString(), files[0].GetProperty("detection").GetProperty("band").GetString()));
+        Assert.Contains("detection_stale", Flags(1));
+        Assert.DoesNotContain("layout_unknown", Flags(1));
+        // A person named the source of the third file: the detector's flag no longer describes how it is read.
+        Assert.DoesNotContain("layout_unknown", Flags(2));
+
+        var dashboard = await ApiClient.ReadAsync<JsonElement>(await alice.GetAsync($"/api/v1/cases/{caseId}/dashboard"));
+        Assert.Equal(1, dashboard.GetProperty("files").GetProperty("flags").GetProperty("detection_stale").GetInt32());
+    }
+
+    [Fact]
     public async Task AFileKeptAsNotALogIsCountedListedWithItsReasonAndParsedAsTextByOneCall()
     {
         var (factory, alice, caseId) = await SceneAsync();

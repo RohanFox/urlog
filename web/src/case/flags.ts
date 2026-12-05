@@ -17,6 +17,7 @@ const NAMES: Record<string, string> = {
   seen_elsewhere: 'seen in another case',
   no_stored_histogram: 'no stored timeline',
   control_bytes: 'holds control bytes',
+  layout_unknown: 'layout not known, read as text',
   not_understood: 'not understood',
   rejects_high: 'many rejected lines',
   time_from_file: 'time from the file',
