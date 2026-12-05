@@ -89,15 +89,17 @@ function rejectsUndated(file: FileResponse): boolean {
   return file.rejects > 0 && file.span.undated_events >= file.rejects;
 }
 
-/** The flags of a committed parse that make a new parse of the file, as it is set, worth offering. */
+/** The flags of a committed parse that make a new parse of the file, as it is set, worth looking at. */
 const PARSE_AGAIN = ['parser_outdated', 'not_understood', 'rejects_high'];
 
 /**
- * What stands beside a parsed file that carries one of those flags. Everyone reads which version of the source
- * wrote the rows, where the record says more than "this one": an older version, or none recorded (a parse
- * committed before the version was kept, of which nothing says how old it is). A read-write member of a case
- * that takes changes also gets the button. Nothing parses a file again by itself, and a file with a parse
- * waiting is offered no second one.
+ * What stands beside a parsed file that carries one of those flags, when a new parse as the file is set could
+ * write other rows: an older version of the source wrote them, or none is recorded (a parse committed before
+ * the version was kept, of which nothing says how old it is). Everyone reads which it is, and a read-write
+ * member of a case that takes changes also gets the button. A parse by this version of the source would write
+ * the same rows again, so such a file is offered nothing here: what helps it is another way to read it, which
+ * the row offers beside this. Nothing parses a file again by itself, and a file with a parse waiting is offered
+ * no second one.
  */
 function ParseAgain({ file, reparse }: { file: FileResponse; reparse: Reparse | undefined }) {
   if (file.state !== 'parsed' || !file.flags.some((flag) => PARSE_AGAIN.includes(flag))) {
@@ -105,10 +107,10 @@ function ParseAgain({ file, reparse }: { file: FileResponse; reparse: Reparse | 
   }
   const by = file.parsed_by;
   const outdated = file.flags.includes('parser_outdated') && by !== null;
-  const offered = reparse !== undefined && file.reparse === null;
-  if (!outdated && by !== null && !offered) {
+  if (!outdated && by !== null) {
     return null;
   }
+  const offered = reparse !== undefined && file.reparse === null;
   return (
     <span className="file-reason file-offers">
       {outdated ? (

@@ -422,11 +422,14 @@ describe('the evidence page of a case', () => {
     const before = (await screen.findByText('before.log')).closest('tr') as HTMLElement;
     expect(before).toHaveTextContent('Which version of nginx parsed this file was not recorded.');
     expect(within(before).getByRole('button', { name: 'Parse before.log again' })).toBeInTheDocument();
-    // A parse by this version says nothing of versions; a file it did not understand can still be parsed again.
+    // A parse by this version says nothing of versions, and the same parse again would give the same rows: a
+    // file it did not understand is offered the other ways to read it, and no "Parse again".
     const fresh = (await screen.findByText('dated.log')).closest('tr') as HTMLElement;
     expect(fresh).toHaveTextContent('They are kept as plain lines, each with the time read from it where it has one.');
     expect(fresh).not.toHaveTextContent('version');
-    expect(within(fresh).getByRole('button', { name: 'Parse dated.log again' })).toBeInTheDocument();
+    expect(within(fresh).queryByRole('button', { name: /again/ })).toBeNull();
+    expect(within(fresh).getByRole('button', { name: 'Parse dated.log as text' })).toBeInTheDocument();
+    expect(within(fresh).getByRole('combobox', { name: 'Another source for dated.log' })).toBeInTheDocument();
     // A file that was read well by this version is offered nothing.
     const fine = (await screen.findByText('access.log')).closest('tr') as HTMLElement;
     expect(within(fine).queryByRole('button', { name: /again/ })).toBeNull();
