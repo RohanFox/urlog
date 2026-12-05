@@ -907,6 +907,8 @@ public sealed class CasesApiTests(ITestOutputHelper output)
         await scene.Factory.RunNextJobAsync(rows: 20_000, rejects: 400, reasons: new Dictionary<string, long> { ["bad timestamp"] = 380, ["no request"] = 20 }, timeFromFile: 0);
         await scene.Factory.AddFileAsync(1, "notime.log", "eeeee", f => f.DetectedSource = "generic");
         await scene.Factory.RunNextJobAsync(rows: 40, rejects: 0, reasons: new Dictionary<string, long>(), timeFromFile: 40);
+        await scene.Factory.AddFileAsync(1, "large.log", "ggggg");
+        await scene.Factory.RunNextJobAsync(rows: 2_000_000, rejects: 1500, reasons: new Dictionary<string, long> { ["no layout fits"] = 1500 }, timeFromFile: 0);
         await scene.Factory.AddFileAsync(1, "waiting.log", "fffff");
 
         using (var list = await Json(await scene.Carol.GetAsync("/api/v1/cases/1/files")))
@@ -929,6 +931,9 @@ public sealed class CasesApiTests(ITestOutputHelper output)
             // A record made before the band was shown has no detection record to read it from.
             Assert.Equal(JsonValueKind.Null, files["mostly.log"].GetProperty("detection").GetProperty("band").ValueKind);
 
+            // Under a tenth of a percent, and 1,500 lines all the same: the count alone raises the flag.
+            Assert.Equal(["rejects_high"], Quality("large.log"));
+
             Assert.Equal(["time_from_file"], Quality("notime.log"));
             Assert.Equal(40, files["notime.log"].GetProperty("time_from_file_rows").GetInt64());
             Assert.Equal(0, files["notime.log"].GetProperty("reject_reasons").GetArrayLength());
@@ -940,7 +945,7 @@ public sealed class CasesApiTests(ITestOutputHelper output)
 
         using var dashboard = await Json(await scene.Carol.GetAsync("/api/v1/cases/1/dashboard"));
         var flags = dashboard.RootElement.GetProperty("files").GetProperty("flags");
-        Assert.Equal((1, 1, 1), (flags.GetProperty("not_understood").GetInt32(), flags.GetProperty("rejects_high").GetInt32(), flags.GetProperty("time_from_file").GetInt32()));
+        Assert.Equal((1, 2, 1), (flags.GetProperty("not_understood").GetInt32(), flags.GetProperty("rejects_high").GetInt32(), flags.GetProperty("time_from_file").GetInt32()));
         // What an override may name, for the page's choice of another source.
         Assert.Equal(["generic", "nginx", "syslog"], dashboard.RootElement.GetProperty("sources").EnumerateArray().Select(s => s.GetString()).Order(StringComparer.Ordinal).ToArray());
     }

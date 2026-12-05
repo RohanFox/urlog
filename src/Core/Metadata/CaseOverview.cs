@@ -80,6 +80,7 @@ public static class CaseOverview
         const int notUnderstood = ParseQuality.NotUnderstoodPercent;
         const int rejectsHigh = ParseQuality.RejectsHighPercent;
         const long rejectsHighRows = ParseQuality.RejectsHighMinRows;
+        const long rejectsHighAlways = ParseQuality.RejectsHighAlwaysRows;
         const int timeFromFile = ParseQuality.TimeFromFilePercent;
         var groups = await db.Files.AsNoTracking().Where(f => f.CaseId == caseId)
             .GroupBy(f => new { f.HostId, f.State, f.DetectedKind })
@@ -110,7 +111,7 @@ public static class CaseOverview
                 Pending = g.Sum(f => (f.ParsedSettingsVersion ?? 1) != f.SettingsVersion ? 1 : 0),
                 NoHistogram = g.Sum(f => f.HistogramGeneration == null || f.HistogramGeneration != f.ParseGeneration ? 1 : 0),
                 NotUnderstood = g.Sum(f => f.RowCount > 0 && f.RejectCount * 100 >= f.RowCount * notUnderstood ? 1 : 0),
-                RejectsHigh = g.Sum(f => f.RejectCount >= rejectsHighRows && f.RejectCount * 100 >= f.RowCount * rejectsHigh && f.RejectCount * 100 < f.RowCount * notUnderstood ? 1 : 0),
+                RejectsHigh = g.Sum(f => (f.RejectCount >= rejectsHighAlways || (f.RejectCount >= rejectsHighRows && f.RejectCount * 100 >= f.RowCount * rejectsHigh)) && f.RejectCount * 100 < f.RowCount * notUnderstood ? 1 : 0),
                 TimeFromFile = g.Sum(f => f.TimeFromFileRows != null && f.RowCount > 0 && f.TimeFromFileRows * 100 >= f.RowCount * timeFromFile ? 1 : 0),
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);

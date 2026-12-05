@@ -21,6 +21,10 @@ public sealed class ParseQualityTests
     [InlineData(100, 0, false, false)]
     [InlineData(100_000, 99, false, false)]     // under the least count, whatever the share
     [InlineData(100_000, 999, false, false)]    // 0.999 %
+    [InlineData(1_000_000, 999, false, false)]  // under 1 % and under the count that needs no share
+    [InlineData(1_000_000, 1000, false, true)]  // 0.1 %: a thousand rejected rows want a look whatever the share
+    [InlineData(1_629_601, 15_719, false, true)] // 0.96 %
+    [InlineData(1500, 1000, true, false)]       // the higher level still excludes it
     [InlineData(100_000, 1000, false, true)]    // 1 %
     [InlineData(10_000, 100, false, true)]      // 1 % and exactly the least count
     [InlineData(5000, 100, false, true)]

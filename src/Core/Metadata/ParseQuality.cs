@@ -19,6 +19,12 @@ public static class ParseQuality
     /// <summary>Rejected rows a file needs before <see cref="RejectsHighPercent"/> counts: 1 % of a short file is one odd line.</summary>
     public const long RejectsHighMinRows = 100;
 
+    /// <summary>
+    /// From this many rejected rows a file's rejects want a look whatever their share: under 1 % of a file of
+    /// millions of lines is thousands of lines nobody was told about.
+    /// </summary>
+    public const long RejectsHighAlwaysRows = 1000;
+
     /// <summary>From this share of rows dated from the file's own time, the times of the file were not read from its lines.</summary>
     public const int TimeFromFilePercent = 50;
 
@@ -32,7 +38,7 @@ public static class ParseQuality
 
     /// <summary>The lower of the two levels: a file carries one of them, never both.</summary>
     public static bool RejectsHigh(long rows, long rejects) =>
-        rejects >= RejectsHighMinRows && rejects * 100 >= rows * RejectsHighPercent && !NotUnderstood(rows, rejects);
+        (rejects >= RejectsHighAlwaysRows || (rejects >= RejectsHighMinRows && rejects * 100 >= rows * RejectsHighPercent)) && !NotUnderstood(rows, rejects);
 
     /// <param name="timeFromFileRows">Null for a parse committed before the count was kept: no statement either way.</param>
     public static bool TimeFromFile(long rows, long? timeFromFileRows) =>
