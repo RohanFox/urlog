@@ -7,7 +7,8 @@ namespace Urlog.Sources.Tests.Nginx;
 /// <summary>
 /// The synthetic layout fixtures under <c>fixtures/nginx/custom/</c>: each <c>&lt;name&gt;.log</c> parsed with its
 /// <c>&lt;name&gt;.format</c> as the <c>nginx.log_format</c> option must give <c>&lt;name&gt;.expected.jsonl</c>; the
-/// built-ins must also be found without the option, and the corpus layout must be reported as "layout unknown".
+/// built-ins must also be found without the option, and the corpus layout, <c>combined</c> with one token added,
+/// must be derived without it.
 /// </summary>
 public sealed class NginxLayoutFixtureTests
 {
@@ -52,14 +53,23 @@ public sealed class NginxLayoutFixtureTests
     }
 
     [Fact]
-    public async Task CorpusLayoutIsNotParsedWithoutItsFormat()
+    public async Task CorpusLayoutIsDerivedWithoutItsFormatAndItsNamedFieldsStayUnnamed()
     {
         var rows = await Fixtures.ParseFileAsync(new NginxSource(), Custom("geoip-upstream.log"));
+        var named = await Fixtures.ParseFileAsync(new NginxSource(), Custom("geoip-upstream.log"), options: new Dictionary<string, string> { [NginxSource.LogFormatOption] = Format("geoip-upstream") });
         Assert.Equal(6, rows.Count);
-        // No built-in fits the 4 geoip lines; the last line is plain combined and is picked up by the per-line fallback.
-        Assert.Equal(5, rows.Count(r => r.IsReject));
-        Assert.False(rows[^1].IsReject);
+        // No built-in fits the 5 geoip lines: they are combined with one token added. The last line is plain
+        // combined and is picked up by the per-line fallback.
+        Assert.All(rows, r => Assert.False(r.IsReject));
         Assert.Equal("::ffff:203.0.113.7", rows[^1].SourceIp);
+
+        // The typed columns are those the format gives; what the format names, the derived layout cannot.
+        Assert.Equal((named[0].Ts, named[0].SourceIp, named[0].UserName, named[0].UrlPath, named[0].HttpStatus, named[0].UserAgent),
+            (rows[0].Ts, rows[0].SourceIp, rows[0].UserName, rows[0].UrlPath, rows[0].HttpStatus, rows[0].UserAgent));
+        Assert.Equal("US", named[0].Extras["source.geo.country_iso_code"]);
+        Assert.Equal("US", rows[0].Extras["nginx.pre1"]);
+        Assert.DoesNotContain("source.geo.country_iso_code", rows[0].Extras.Keys);
+        Assert.StartsWith("\"10.0.0.1, 10.0.0.2\" \"www.example.com\" sn=", rows[0].Extras["trailing"], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -87,7 +97,7 @@ public sealed class NginxLayoutFixtureTests
     [InlineData("combined", "combined", 0.8f, true)]
     [InlineData("common", "common", 0.55f, true)]
     [InlineData("ingress-nginx", "ingress-nginx", 0.99f, true)]
-    [InlineData("geoip-upstream", null, 0.5f, false)]
+    [InlineData("geoip-upstream", "combined+1", 0.7f, true)]
     public void DetectReportsTheLayout(string name, string? layout, float atLeast, bool known)
     {
         var file = File.ReadAllBytes(Custom(name + ".log"));
@@ -108,10 +118,30 @@ public sealed class NginxLayoutFixtureTests
     }
 
     [Fact]
+    public void ADerivedLayoutScoresPointSevenAndNeverMore()
+    {
+        // The corpus layout, all lines well formed: combined with one token added.
+        var lines = File.ReadLines(Custom("geoip-upstream.log")).Take(4).ToArray();
+        var bytes = Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n");
+        var detection = NginxSource.Detect(bytes, bytes, new SniffContext("x.log", bytes.Length), null);
+        Assert.Equal(("combined+1", true), (detection.Layout, detection.LayoutKnown));
+        Assert.Equal(0.7f, detection.Confidence, 0.001f);
+
+        // Plain combined lines among them are read too, and the score still stays below the confident band.
+        var combined = Enumerable.Range(0, 3).Select(i => $"203.0.113.{i} - - [01/Mar/2026:00:00:0{i} +0000] \"GET / HTTP/1.1\" 200 1 \"-\" \"curl/8.11.0\"");
+        bytes = Encoding.UTF8.GetBytes(string.Join('\n', lines.Concat(combined)) + "\n");
+        detection = NginxSource.Detect(bytes, bytes, new SniffContext("x.log", bytes.Length), null);
+        Assert.Equal("combined", detection.Layout); // 3 whole lines of a built-in outweigh 4 at the derived weight
+        bytes = Encoding.UTF8.GetBytes(string.Join('\n', lines.Concat(combined.Take(2))) + "\n");
+        detection = NginxSource.Detect(bytes, bytes, new SniffContext("x.log", bytes.Length), null);
+        Assert.Equal(("combined+1", 0.7f), (detection.Layout, detection.Confidence));
+    }
+
+    [Fact]
     public void UnknownLayoutScoresPointSix()
     {
-        // The corpus layout, all lines well formed: nginx-like shape, no built-in fits.
-        var lines = File.ReadLines(Custom("geoip-upstream.log")).Take(4).ToArray();
+        // The time in brackets and the quoted request are there; the fields behind them stand in another order.
+        var lines = Enumerable.Range(0, 6).Select(i => $"203.0.113.{i} - - [01/Mar/2026:00:00:0{i} +0000] \"GET / HTTP/1.1\" \"curl/8.11.0\" 200 1");
         var bytes = Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n");
         var detection = NginxSource.Detect(bytes, bytes, new SniffContext("x.log", bytes.Length), null);
         Assert.Null(detection.Layout);

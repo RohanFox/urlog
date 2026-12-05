@@ -43,8 +43,11 @@ public static class FixtureStore
 
     public static FixtureMeta Syslog1G() => Ensure("syslog-1g.log", () => new SyslogGen(SyslogSeed), OneGiB);
 
-    /// <summary>The nginx fixture's lines in a site's own layout (<see cref="NginxGen"/> with its site token): every line is a reject.</summary>
+    /// <summary>The nginx fixture's lines in a site's own layout (<see cref="NginxGen"/> with its site token): combined with one token added, which the source derives.</summary>
     public static FixtureMeta NginxSite1G() => Ensure("nginx-site-1g.log", () => new NginxGen(NginxSeed, siteToken: true), OneGiB);
+
+    /// <summary>The nginx fixture's lines with the token behind the time, where no layout has a field: every line is a reject.</summary>
+    public static FixtureMeta NginxUnread1G() => Ensure("nginx-unread-1g.log", () => new NginxGen(NginxSeed, tokenBehindTime: true), OneGiB);
 
     public static FixtureMeta Generic1G() => Ensure("generic-1g.log", () => new GenericGen(GenericSeed), OneGiB);
 

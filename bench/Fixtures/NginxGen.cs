@@ -5,8 +5,10 @@ namespace Urlog.Bench.Fixtures;
 /// an IPv6 client, a 1 to 4 KB user agent, quotes inside the request, or missing fields.
 /// <para>
 /// With <c>siteToken</c> every line carries a two-letter code between the address and the first dash, the layout
-/// of a site's own that no built-in fits, so the nginx source rejects every line. The code comes from the line
-/// number and never from the generator's random sequence, so the rest of each line is the combined fixture's.
+/// of a site's own that no built-in fits and the nginx source derives (<c>combined+1</c>). With
+/// <c>tokenBehindTime</c> the code stands behind the bracketed time, where no layout of the source has a field,
+/// so the source rejects every line. The code comes from the line number and never from the generator's random
+/// sequence, so the rest of each line is the combined fixture's, and both variants have lines of one length.
 /// </para>
 /// </summary>
 public sealed class NginxGen : LineGenerator
@@ -32,18 +34,25 @@ public sealed class NginxGen : LineGenerator
     private DateTime _ts = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private readonly bool _siteToken;
+    private readonly bool _tokenBehindTime;
 
-    public NginxGen(ulong seed, bool siteToken = false)
+    public NginxGen(ulong seed, bool siteToken = false, bool tokenBehindTime = false)
     {
+        if (siteToken && tokenBehindTime)
+        {
+            throw new ArgumentException("one place for the token", nameof(tokenBehindTime));
+        }
+
         Seed = seed;
         _siteToken = siteToken;
+        _tokenBehindTime = tokenBehindTime;
         _rng = new Xoshiro256(seed);
         _ipv4 = Pools.Ipv4Pool(_rng, 20_000);
         _ipv6 = Pools.Ipv6Pool(_rng, 2_000);
         _paths = Pools.PathPool(_rng, 5_000);
     }
 
-    public override string Name => _siteToken ? "nginx-site" : "nginx-combined";
+    public override string Name => _siteToken ? "nginx-site" : _tokenBehindTime ? "nginx-unread" : "nginx-combined";
 
     public override int Version => 1;
 
@@ -95,7 +104,16 @@ public sealed class NginxGen : LineGenerator
         sink.WritePadded(_ts.Minute, 2);
         sink.WriteByte((byte)':');
         sink.WritePadded(_ts.Second, 2);
-        sink.Write(" +0000] \""u8);
+        if (_tokenBehindTime)
+        {
+            sink.Write(" +0000] "u8);
+            sink.Write(SiteTokens[(int)(Lines % SiteTokens.Length)]);
+            sink.Write(" \""u8);
+        }
+        else
+        {
+            sink.Write(" +0000] \""u8);
+        }
 
         // request
         if (oddity == 3)

@@ -38,7 +38,7 @@ internal static class FixtureWriter
         var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         var w = new Writer(new Rng(15));
         Group(files, "nginx", w.Nginx(),
-            "Synthetic nginx and Apache access logs in the shapes real exports have: the built-in layouts, rotated and\ncompressed names, CRLF, a BOM, IPv6 clients, and a custom `log_format` no built-in fits (read by `generic`, flag `layout_unknown`).");
+            "Synthetic nginx and Apache access logs in the shapes real exports have: the built-in layouts, rotated and\ncompressed names, CRLF, a BOM, IPv6 clients, and a custom `log_format` no built-in fits: `combined` with one token added, which the source\nderives (`combined+1`, probable).");
         Group(files, "syslog", w.Syslog(),
             "Synthetic syslog files: RFC 3164 with and without a PRI, the rsyslog ISO form, RFC 5424 with structured data, a\nsequence-numbered network device, the usual file names and rotations, three compressions, CRLF, a BOM and UTF-16\nwith and without one.");
         Group(files, "generic", w.Generic(),
@@ -188,9 +188,8 @@ internal static class FixtureWriter
                 N("apache-common.log.gz", FixtureContainers.Gzip(Text(Lines(20, Common))), "common", containers: "gzip"),
                 N("ingress-nginx.log", Text(Lines(20, Ingress)), "ingress-nginx"),
                 N("ingress-nginx-crlf.log", Text(Lines(20, Ingress), "\r\n"), "ingress-nginx"),
-                // The source has the shape and no layout for it, so the generic source reads the file.
-                new("proxy-custom-format.log", Text(Lines(20, Custom)), "log", "generic", "fallback", "-", "utf8", "-", "-", "layout_unknown"),
-                new("proxy-custom-format.log.gz", FixtureContainers.Gzip(Text(Lines(20, Custom))), "log", "generic", "fallback", "-", "utf8", "gzip", "-", "layout_unknown"),
+                N("proxy-custom-format.log", Text(Lines(20, Custom)), "combined+1", "probable"),
+                N("proxy-custom-format.log.gz", FixtureContainers.Gzip(Text(Lines(20, Custom))), "combined+1", "probable", "gzip"),
             ];
         }
 

@@ -44,9 +44,34 @@ public sealed class NginxOnGeneratedFixtureTests : IDisposable
     }
 
     [Fact]
-    public void EveryLineOfTheSiteLayoutFixtureIsRejectedWithATimeWithoutAllocating()
+    public void EveryLineOfTheSiteLayoutFixtureParsesByTheDerivedLayoutWithoutAllocating()
     {
         var meta = FixtureStore.Generate(Path.Combine(_dir, "nginx-site.log"), new NginxGen(FixtureStore.NginxSeed, siteToken: true), SampleBytes);
+        var data = File.ReadAllBytes(meta.Path);
+        var source = new NginxSource();
+        var writer = new NullBatchWriter();
+        var ctx = InMemoryChunks.Context("web-01", writer);
+
+        InMemoryChunks.Parse(source, data, ctx, writer, maxChunk: 100_000); // warm: JIT, first chunk
+        Assert.Equal(meta.Lines, writer.Rows);
+        Assert.Equal(0, ctx.Rejects);
+        // The added token of every line, and nothing else: the fixture has no field behind the user agent.
+        Assert.Equal(meta.Lines, writer.Extras);
+        Assert.Equal(meta.Bytes - meta.Lines, writer.RawBytes);
+
+        var allocated = AllocationProbe.Least(_ => InMemoryChunks.Parse(source, data, ctx, writer, maxChunk: 100_000));
+
+        Assert.Equal(meta.Lines * (1 + AllocationProbe.Passes), writer.Rows);
+        Assert.Equal(0, ctx.Rejects);
+        Assert.Equal(0, allocated);
+
+        Assert.Equal("combined+1", NginxSource.Detect(data.AsSpan(0, 64 << 10), default, new SniffContext("a.log", data.Length), null).Layout);
+    }
+
+    [Fact]
+    public void EveryLineOfTheUnreadFixtureIsRejectedWithATimeWithoutAllocating()
+    {
+        var meta = FixtureStore.Generate(Path.Combine(_dir, "nginx-unread.log"), new NginxGen(FixtureStore.NginxSeed, tokenBehindTime: true), SampleBytes);
         var data = File.ReadAllBytes(meta.Path);
         var source = new NginxSource();
         var writer = new NullBatchWriter();

@@ -164,6 +164,37 @@ public sealed class NginxLayout
     /// <summary>The auto-detected layouts, most specific first: a line that fits an earlier one is reported as that one.</summary>
     public static ImmutableArray<NginxLayout> BuiltIns { get; } = [IngressNginx, Combined, Common];
 
+    /// <summary>Most tokens a derived layout may have between the address and <c>$ident</c>.</summary>
+    public const int MaxAdded = 4;
+
+    // combined with 1 to MaxAdded tokens added behind the address, compiled once.
+    private static readonly NginxLayout[] Derived = [.. Enumerable.Range(1, MaxAdded).Select(CompileDerived)];
+
+    /// <summary>
+    /// <c>combined</c> with <paramref name="added"/> tokens between the address and <c>$ident</c>, named
+    /// <c>combined+&lt;added&gt;</c>: the layout derived for a site that added fields to the default. The added
+    /// tokens have no names, so they go to <c>extras['nginx.pre1']</c>, <c>pre2</c>, ... in line order; fields
+    /// behind the user agent are trailing bytes, as for any layout. An ordinary layout, walked like a given one.
+    /// </summary>
+    public static NginxLayout CombinedPlus(int added)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(added, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(added, MaxAdded);
+        return Derived[added - 1];
+    }
+
+    private static NginxLayout CompileDerived(int added)
+    {
+        var format = new StringBuilder("$remote_addr ");
+        for (var i = 1; i <= added; i++)
+        {
+            format.Append(System.Globalization.CultureInfo.InvariantCulture, $"$nginx_pre{i} ");
+        }
+
+        format.Append("$ident $remote_user [$time_local] \"$request\" $status $body_bytes_sent \"$http_referer\" \"$http_user_agent\"");
+        return Compile(format.ToString(), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"combined+{added}"));
+    }
+
     private NginxLayout(string name, string format, byte[] prefix, NginxField[] fields, int messageFirst, int messageLast)
     {
         Name = name;
@@ -174,7 +205,7 @@ public sealed class NginxLayout
         MessageLast = messageLast;
     }
 
-    /// <summary>Built-in name, or <c>custom</c>.</summary>
+    /// <summary>Built-in name, <c>combined+&lt;n&gt;</c> for a derived layout, or <c>custom</c>.</summary>
     public string Name { get; }
 
     /// <summary>The <c>log_format</c> string this was compiled from.</summary>
@@ -465,6 +496,12 @@ public sealed class NginxLayout
                 if (variable.StartsWith("upstream_", StringComparison.Ordinal))
                 {
                     return (NginxVariableKind.Extra, "upstream." + variable["upstream_".Length..], 0);
+                }
+
+                // The unnamed tokens of a derived layout (CombinedPlus).
+                if (variable.StartsWith("nginx_pre", StringComparison.Ordinal) && variable.Length > "nginx_pre".Length && variable.AsSpan("nginx_pre".Length).IndexOfAnyExceptInRange('0', '9') < 0)
+                {
+                    return (NginxVariableKind.Extra, "nginx.pre" + variable["nginx_pre".Length..], 0);
                 }
 
                 return (NginxVariableKind.Extra, variable, 0);

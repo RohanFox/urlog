@@ -9,8 +9,10 @@ namespace Urlog.Sources.Nginx;
 /// <summary>
 /// nginx and Apache access logs (design record, "Parser plugin contract"), driven by a layout compiled from an nginx <c>log_format</c>
 /// string (<see cref="NginxLayout"/>). Built-ins <c>combined</c>, <c>common</c> and <c>ingress-nginx</c> are detected
-/// per chunk; a custom format comes in through <see cref="ParseContext.Options"/> as <c>nginx.log_format</c> (a format
-/// string or a built-in name) and is then the only layout used.
+/// per chunk; where none fits and the lines are <c>combined</c> with tokens added behind the address, that layout
+/// is derived from the lines (<see cref="NginxLayout.CombinedPlus"/>). A custom format comes in through
+/// <see cref="ParseContext.Options"/> as <c>nginx.log_format</c> (a format string or a built-in name) and is then
+/// the only layout used.
 /// <para>
 /// Per line: the layout's literals are matched left to right with vectorised scans (unquoted values end at the next
 /// space, quoted values at the closing quote with a backslash escaping the next byte, timestamps at their fixed width),
@@ -31,12 +33,13 @@ public sealed class NginxSource : ILogSource, ISniffDetail
     private const double CommonLogWeight = 0.8; // the design record calls the 7-field common log the weaker match
     private const double TrailingWeight = 0.8;  // a line that fits a layout with bytes left over
     private const double UnknownLayoutWeight = 0.6; // nginx-like shape, no built-in fits
+    private const double DerivedLayoutWeight = 0.7; // combined with added tokens: the typed fields are right, the added ones have no names
 
     private static readonly SearchValues<byte> QuoteOrBackslash = SearchValues.Create("\"\\"u8);
 
     private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
-    public SourceInfo Info { get; } = new("nginx", ["nginx-access", "apache-combined", "apache-common"], "nginx / Apache access log (combined, common, ingress-nginx, custom log_format)", 3);
+    public SourceInfo Info { get; } = new("nginx", ["nginx-access", "apache-combined", "apache-common"], "nginx / Apache access log (combined, common, ingress-nginx, combined with added fields, custom log_format)", 4);
 
     public Framing Framing => Framing.Line;
 
@@ -59,9 +62,11 @@ public sealed class NginxSource : ILogSource, ISniffDetail
     }
 
     /// <summary>
-    /// What <see cref="Sniff"/> knows and cannot return: the layout that fits best, or null with the "nginx-like, layout
-    /// unknown" confidence when the lines have the shape but no built-in fits. With <paramref name="logFormat"/> set
-    /// (the file's <c>nginx.log_format</c> option) only that layout is scored.
+    /// What <see cref="Sniff"/> knows and cannot return: the layout that fits best, a derived one
+    /// (<c>combined+&lt;n&gt;</c>, never above 0.7) when no built-in fits and most lines are <c>combined</c> with
+    /// tokens added behind the address, or null with the "nginx-like, layout unknown" confidence when the lines
+    /// have the shape and neither fits. With <paramref name="logFormat"/> set (the file's
+    /// <c>nginx.log_format</c> option) only that layout is scored.
     /// </summary>
     public static NginxDetection Detect(ReadOnlySpan<byte> head, ReadOnlySpan<byte> tail, SniffContext ctx, string? logFormat)
     {
@@ -129,7 +134,8 @@ public sealed class NginxSource : ILogSource, ISniffDetail
 
         var state = ctx.Scratch as FileState ?? NewState(ctx);
         var chunk = framedChunk.IsSingleSegment ? framedChunk.FirstSpan : throw new ArgumentException("a framed chunk is always a single segment", nameof(framedChunk));
-        var layout = state.Fixed ?? DetectInChunk(chunk);
+        var added = 0;
+        var layout = state.Fixed ?? DetectInChunk(chunk, out added);
 
         Span<int> starts = stackalloc int[NginxLayout.MaxFields];
         Span<int> lengths = stackalloc int[NginxLayout.MaxFields];
@@ -145,8 +151,8 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             if (status != Status.Ok && state.Fixed is null)
             {
                 // Auto mode: a line the chunk's layout does not fit may be another built-in (a common line in a combined
-                // file). Another layout counts only when it explains the whole line; with no layout detected at all,
-                // the first one that fits is taken, and the first failure's reason is reported.
+                // file, a plain combined line in a file with a derived layout). Another layout counts only when it
+                // explains the whole line; with no layout detected at all, the first one that fits is taken.
                 foreach (var other in NginxLayout.BuiltIns)
                 {
                     if (ReferenceEquals(other, layout))
@@ -175,7 +181,9 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             {
                 // With no layout for the chunk, the status is where the first built-in stopped fitting a line it
                 // was never written for. That says nothing about the line, so the reason is the one true statement.
-                ctx.Reject(line, record.FileOffset, layout is null && status != Status.EmptyLine ? NoLayoutFits : Reason(status));
+                // The same holds for a line with another count of tokens than the chunk's derived layout has.
+                var unfit = status != Status.EmptyLine && (layout is null || (added > 0 && TokensBeforeBracket(line) != 3 + added));
+                ctx.Reject(line, record.FileOffset, unfit ? NoLayoutFits : Reason(status));
                 continue;
             }
 
@@ -581,12 +589,18 @@ public sealed class NginxSource : ILogSource, ISniffDetail
         return state;
     }
 
-    /// <summary>The built-in that fits the first lines of a chunk best; null when none fits any. Deterministic per chunk.</summary>
-    private static NginxLayout? DetectInChunk(ReadOnlySpan<byte> chunk)
+    /// <summary>
+    /// The built-in that fits the first lines of a chunk best, or the derived layout most of them have when that
+    /// reads more of them; null when neither fits any. A function of the chunk's bytes alone.
+    /// </summary>
+    private static NginxLayout? DetectInChunk(ReadOnlySpan<byte> chunk, out int added)
     {
+        added = 0;
         Span<int> starts = stackalloc int[NginxLayout.MaxFields];
         Span<int> lengths = stackalloc int[NginxLayout.MaxFields];
         Span<double> scores = stackalloc double[NginxLayout.BuiltIns.Length];
+        Span<int> derived = stackalloc int[NginxLayout.MaxAdded + 1];
+        derived.Clear();
         var lines = 0;
         foreach (var record in new RecordEnumerator(chunk, Framing.Line, 0))
         {
@@ -600,14 +614,22 @@ public sealed class NginxSource : ILogSource, ISniffDetail
                 break;
             }
 
+            var fits = false;
             for (var l = 0; l < NginxLayout.BuiltIns.Length; l++)
             {
                 var candidate = NginxLayout.BuiltIns[l];
                 if (Tokenise(record.Bytes, candidate, starts, lengths, out var typed) == Status.Ok)
                 {
+                    fits = true;
                     var score = typed.End == record.Bytes.Length ? 1.0 : TrailingWeight;
                     scores[l] += ReferenceEquals(candidate, NginxLayout.Common) ? score * CommonLogWeight : score;
                 }
+            }
+
+            // Only a line no built-in reads is looked at for added tokens, so a file of a built-in pays nothing.
+            if (!fits && TryDerive(record.Bytes, starts, lengths, out var tokens))
+            {
+                derived[tokens]++;
             }
         }
 
@@ -622,7 +644,54 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             }
         }
 
+        var most = MostDerived(derived);
+        if (most > 0 && derived[most] * DerivedLayoutWeight > bestScore)
+        {
+            added = most;
+            return NginxLayout.CombinedPlus(most);
+        }
+
         return best < 0 ? null : NginxLayout.BuiltIns[best];
+    }
+
+    /// <summary>
+    /// True when <paramref name="line"/> is <c>combined</c> with <paramref name="added"/> tokens (1 to
+    /// <see cref="NginxLayout.MaxAdded"/>) between the address and <c>$ident</c>: the tokens before the bracket
+    /// are counted, and the layout with that many must read the line through the user agent.
+    /// </summary>
+    internal static bool TryDerive(ReadOnlySpan<byte> line, Span<int> starts, Span<int> lengths, out int added)
+    {
+        // combined has three tokens before the bracket: the address, the identity and the user.
+        added = TokensBeforeBracket(line) - 3;
+        if (added < 1 || added > NginxLayout.MaxAdded)
+        {
+            added = 0;
+            return false;
+        }
+
+        return TokeniseGeneric(line, NginxLayout.CombinedPlus(added), starts, lengths, out _) == Status.Ok;
+    }
+
+    /// <summary>The count of space-separated tokens before the first <c> [</c> of the line; 0 when it has none.</summary>
+    private static int TokensBeforeBracket(ReadOnlySpan<byte> line)
+    {
+        var open = line.IndexOf((byte)'[');
+        return open < 2 || line[open - 1] != (byte)' ' ? 0 : line[..(open - 1)].Count((byte)' ') + 1;
+    }
+
+    /// <summary>The count of added tokens most lines voted for, the lowest on a tie; 0 when no line voted.</summary>
+    private static int MostDerived(ReadOnlySpan<int> votes)
+    {
+        var most = 0;
+        for (var n = 1; n < votes.Length; n++)
+        {
+            if (votes[n] > votes[most] || (most == 0 && votes[n] > 0))
+            {
+                most = n;
+            }
+        }
+
+        return most;
     }
 
     private static void WriteRequest(IBatchWriter batch, ReadOnlySpan<byte> request)
@@ -845,8 +914,10 @@ public sealed class NginxSource : ILogSource, ISniffDetail
         private readonly int[] _starts;
         private readonly int[] _lengths;
         private readonly double[] _perLayout;
+        private readonly int[] _derived;
         private double _total;
-        private double _unknown;
+        private int _builtIn;
+        private int _unknown;
 
         public Scorer(NginxLayout? fixedLayout)
         {
@@ -854,6 +925,7 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             _starts = new int[NginxLayout.MaxFields];   // per Detect call, not per row
             _lengths = new int[NginxLayout.MaxFields];
             _perLayout = new double[NginxLayout.BuiltIns.Length];
+            _derived = new int[NginxLayout.MaxAdded + 1];
         }
 
         public void Add(ReadOnlySpan<byte> line)
@@ -887,10 +959,19 @@ public sealed class NginxSource : ILogSource, ISniffDetail
                 best = Math.Max(best, score);
             }
 
-            if (best == 0 && LooksNginxLike(line))
+            if (best > 0)
+            {
+                _builtIn++;
+            }
+            else if (TryDerive(line, _starts, _lengths, out var added))
+            {
+                _derived[added]++;
+                best = UnknownLayoutWeight; // what the line counts for when the derived layout does not win
+            }
+            else if (LooksNginxLike(line))
             {
                 best = UnknownLayoutWeight;
-                _unknown += 1;
+                _unknown++;
             }
 
             _total += best;
@@ -919,14 +1000,34 @@ public sealed class NginxSource : ILogSource, ISniffDetail
                 }
             }
 
-            var layoutKnown = best >= 0 && bestScore >= _unknown * UnknownLayoutWeight;
+            // Lines with another count of added tokens than most are not read by the derived layout: they
+            // stand with the lines of an unknown layout.
+            var most = MostDerived(_derived);
+            var derivedLines = 0;
+            foreach (var count in _derived)
+            {
+                derivedLines += count;
+            }
+
+            var unknownScore = (_unknown + derivedLines - _derived[most]) * UnknownLayoutWeight;
+            var derivedScore = _derived[most] * DerivedLayoutWeight;
+            if (most > 0 && derivedScore > bestScore && derivedScore >= unknownScore)
+            {
+                // The share of the sample the parse will read (the derived layout, or a built-in line by line),
+                // at the weight of a layout whose added fields have no names: 0.7 at most, so always probable.
+                var read = (double)(_derived[most] + _builtIn) / lines;
+                return new NginxDetection(NginxLayout.CombinedPlus(most).Name, (float)(DerivedLayoutWeight * read), true);
+            }
+
+            var layoutKnown = best >= 0 && bestScore >= (_unknown + derivedLines) * UnknownLayoutWeight;
             return new NginxDetection(layoutKnown ? NginxLayout.BuiltIns[best].Name : null, (float)(_total / lines), layoutKnown);
         }
     }
 }
 
 /// <summary>
-/// Result of <see cref="NginxSource.Detect"/>: the built-in (or configured) layout name when one fits, else null with
-/// <see cref="LayoutKnown"/> false and a confidence of at most 0.6 ("nginx, layout unknown").
+/// Result of <see cref="NginxSource.Detect"/>: the name of the built-in, derived (<c>combined+&lt;n&gt;</c>) or
+/// configured layout when one fits, else null with <see cref="LayoutKnown"/> false and a confidence of at most
+/// 0.6 ("nginx, layout unknown").
 /// </summary>
 public readonly record struct NginxDetection(string? Layout, float Confidence, bool LayoutKnown);

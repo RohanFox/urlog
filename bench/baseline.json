@@ -14,6 +14,7 @@
                     "Urlog.Bench.Benches.InsertNative.*Writers: 6)",
                     "Urlog.Bench.Benches.TokeniseGeneric.*",
                     "Urlog.Bench.Benches.TokeniseRejected.*",
+                    "Urlog.Bench.Benches.TokeniseNginxDerived.*",
                     "Urlog.Bench.Benches.DetectFormat.*",
                     "Urlog.Bench.Benches.DecodeGzip.*"
                 ],

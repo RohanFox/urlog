@@ -189,6 +189,16 @@ test('a file that is not text is kept with its reason, counted, and parsed as te
   await expect(row.getByRole('button', { name: /Parse/ })).toHaveCount(0);
 });
 
+/** Access lines in a layout of a site's own: combined with a token after the address and fields behind the user agent. No built-in layout fits them; the nginx source derives the layout. */
+function addedTokenLog(lines: number): Buffer {
+  const text: string[] = [];
+  for (let i = 0; i < lines; i++) {
+    const code = i % 10 === 9 ? '-' : ['RO', 'DE', 'US', 'FR'][i % 4];
+    text.push(`203.0.113.${(i % 200) + 1} ${code} - - [01/Mar/2026:00:${String(Math.floor(i / 60) % 60).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} +0200] "GET /added/${i} HTTP/1.1" 200 ${512 + i} "-" "curl/8.11.0" "-" "www.example.com" 0.004 0.003 443 ${512 + i} TLSv1.3 - MISS\n`);
+  }
+  return Buffer.from(text.join(''));
+}
+
 /** Access lines with the user agent before the status: the time in brackets and the quoted request are there, and no layout of the nginx source reads the rest. */
 function reorderedLog(lines: number): Buffer {
   const text: string[] = [];
@@ -214,9 +224,18 @@ test('a file its source read badly says so in place of the tick, is counted, and
   await openCase(page);
   await page.getByLabel('Files to add').setInputFiles([
     { name: 'site.log', mimeType: 'text/plain', buffer: reorderedLog(300) },
+    { name: 'added.log', mimeType: 'text/plain', buffer: addedTokenLog(300) },
     { name: 'mostly.log', mimeType: 'text/plain', buffer: mostlyGoodLog(3000, 150) },
     { name: 'worker.out', mimeType: 'text/plain', buffer: Buffer.from(Array.from({ length: 200 }, (_, i) => `worker ${i} started, queue depth ${(i * 3) % 17}\n`).join('')) },
   ]);
+
+  // Combined with one token added: the layout is derived, every line is a typed row, and the file stays
+  // "probable" because the added token has no name.
+  const added = fileRow(page, 'added.log');
+  await expect(added).toContainText('nginx combined+1 70% probable', { timeout: 60_000 });
+  await expect(added.locator('path[d="M5 12.5 10 17.5 19 7.5"]')).toHaveCount(1, { timeout: 60_000 });
+  await expect(added.getByRole('cell').nth(6)).toHaveText('300');
+  await expect(added.getByRole('cell').nth(7)).toHaveText('0');
 
   // The nginx source has the shape of these lines and no layout for them. It would reject every one, so the
   // file is read as text, each line with its time, and its row says why.

@@ -20,5 +20,5 @@ apache-common.log	log	nginx	confident	common	utf8	-	-	-
 apache-common.log.gz	log	nginx	confident	common	utf8	gzip	-	-
 ingress-nginx.log	log	nginx	confident	ingress-nginx	utf8	-	-	-
 ingress-nginx-crlf.log	log	nginx	confident	ingress-nginx	utf8	-	-	-
-proxy-custom-format.log	log	generic	fallback	-	utf8	-	-	layout_unknown
-proxy-custom-format.log.gz	log	generic	fallback	-	utf8	gzip	-	layout_unknown
+proxy-custom-format.log	log	nginx	probable	combined+1	utf8	-	-	-
+proxy-custom-format.log.gz	log	nginx	probable	combined+1	utf8	gzip	-	-

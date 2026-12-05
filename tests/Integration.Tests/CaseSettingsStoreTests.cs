@@ -161,9 +161,11 @@ public sealed class CaseSettingsStoreTests(ClickHouseFixture ch, ITestOutputHelp
         var (a, _) = await h.AddFileAsync(@case.Id, one.Path, one.Sha256);
         var (b, _) = await h.AddFileAsync(@case.Id, two.twoPath, two.Item2);
 
-        // Parsed as nginx without the format: the built-in layouts do not fit these lines.
+        // Parsed as nginx without the format: no built-in layout fits these lines, so the layout is derived from
+        // them, and it reads every line, the two the format refuses included.
         await Runner(h).RunAsync(Ct);
         var without = (await h.FileAsync(a.Id)).RejectCount + (await h.FileAsync(b.Id)).RejectCount;
+        Assert.Equal(0, without);
 
         HostChange preview;
         HostChange made;
@@ -184,7 +186,8 @@ public sealed class CaseSettingsStoreTests(ClickHouseFixture ch, ITestOutputHelp
         var second = await h.FileAsync(b.Id);
         Assert.Equal((2, (long)expected.Length, (long)rejects, (string?)null), (first.ParseGeneration, first.RowCount, first.RejectCount, first.OverrideOptions));
         Assert.Equal((2, (long)expected.Length - 1, (string?)null), (second.ParseGeneration, second.RowCount, second.OverrideOptions));
-        Assert.True(first.RejectCount + second.RejectCount < without, $"{first.RejectCount + second.RejectCount} rejects with the host's format, {without} without");
+        // The host's format is the only layout used once it is set: what it does not fit is rejected.
+        Assert.True(rejects > 0 && second.RejectCount > 0, $"{first.RejectCount + second.RejectCount} rejects with the host's format, {without} without");
         Assert.Equal(((expected.Length * 2) - 1, 1L, 2L), await h.VisibleAsync(@case.Id));
         output.WriteLine($"rejects without the format: {without}; with the host's default: {first.RejectCount + second.RejectCount}");
     }

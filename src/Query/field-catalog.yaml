@@ -265,6 +265,26 @@ fields:
     type: extra
     description: Bytes after the last field of the layout
     aliases: []
+  - name: nginx.pre1
+    extra: nginx.pre1
+    type: extra
+    description: Token 1 of those a site added between the address and the identity (derived layout combined+n); its meaning is the site's
+    aliases: []
+  - name: nginx.pre2
+    extra: nginx.pre2
+    type: extra
+    description: Token 2 of those a site added between the address and the identity (derived layout combined+n); its meaning is the site's
+    aliases: []
+  - name: nginx.pre3
+    extra: nginx.pre3
+    type: extra
+    description: Token 3 of those a site added between the address and the identity (derived layout combined+n); its meaning is the site's
+    aliases: []
+  - name: nginx.pre4
+    extra: nginx.pre4
+    type: extra
+    description: Token 4 of those a site added between the address and the identity (derived layout combined+n); its meaning is the site's
+    aliases: []
   - name: log.syslog.procid
     extra: log.syslog.procid
     type: extra
