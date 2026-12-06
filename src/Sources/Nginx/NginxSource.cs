@@ -16,7 +16,8 @@ namespace Urlog.Sources.Nginx;
 /// <para>
 /// Per line: the layout's literals are matched left to right with vectorised scans (unquoted values end at the next
 /// space, quoted values at the closing quote with a backslash escaping the next byte, timestamps at their fixed width),
-/// typed fields are validated, then the row is written. Escapes are stored as logged. Nothing allocates per record; the
+/// typed fields are validated, then the row is written. A line that does not fit this way is read once more with a
+/// user name that holds spaces (<see cref="TokeniseSpacedUser"/>). Escapes are stored as logged. Nothing allocates per record; the
 /// per-field positions live on the stack. Columns and extras keys: <see cref="NginxLayout"/> and the design record, "Parser plugin contract".
 /// <c>message</c> is the <c>"request" status bytes</c> slice of the line, <c>raw</c> the line.
 /// </para>
@@ -39,7 +40,7 @@ public sealed class NginxSource : ILogSource, ISniffDetail
 
     private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
-    public SourceInfo Info { get; } = new("nginx", ["nginx-access", "apache-combined", "apache-common"], "nginx / Apache access log (combined, common, ingress-nginx, combined with added fields, custom log_format)", 4);
+    public SourceInfo Info { get; } = new("nginx", ["nginx-access", "apache-combined", "apache-common"], "nginx / Apache access log (combined, common, ingress-nginx, combined with added fields, custom log_format)", 5);
 
     public Framing Framing => Framing.Line;
 
@@ -181,8 +182,9 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             {
                 // With no layout for the chunk, the status is where the first built-in stopped fitting a line it
                 // was never written for. That says nothing about the line, so the reason is the one true statement.
-                // The same holds for a line with another count of tokens than the chunk's derived layout has.
-                var unfit = status != Status.EmptyLine && (layout is null || (added > 0 && TokensBeforeBracket(line) != 3 + added));
+                // The same holds for a line with another count of tokens than the chunk's derived layout has,
+                // unless the count is a user name with spaces that the layout then read up to a damaged field.
+                var unfit = status != Status.EmptyLine && (layout is null || (added > 0 && !typed.SpacedUser && TokensBeforeBracket(line) != 3 + added));
                 ctx.Reject(line, record.FileOffset, unfit ? NoLayoutFits : Reason(status));
                 continue;
             }
@@ -202,7 +204,9 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             return Status.Ok;
         }
 
-        return TokeniseGeneric(line, layout, starts, lengths, out typed);
+        var status = TokeniseGeneric(line, layout, starts, lengths, out typed);
+        // A name with spaces stops the strict read at the user or at the time behind it: never with the other reasons.
+        return status is Status.LayoutMismatch or Status.BadTimestamp or Status.NoRequest && layout.SpacedUserIndex >= 0 ? TokeniseSpacedUser(line, layout, starts, lengths, ref typed, status) : status;
     }
 
     /// <summary>
@@ -330,7 +334,10 @@ public sealed class NginxSource : ILogSource, ISniffDetail
         return Utf8Parser.TryParse(status, out typed.HttpStatus, out var consumed) && consumed == status.Length;
     }
 
-    /// <summary>The table-driven walk over any layout (see <see cref="NginxLayout"/>).</summary>
+    /// <summary>
+    /// The table-driven walk over any layout (see <see cref="NginxLayout"/>), one token per unquoted field. This is
+    /// the strict read: <see cref="Tokenise"/> puts <see cref="TokeniseSpacedUser"/> behind its failure.
+    /// </summary>
     internal static Status TokeniseGeneric(ReadOnlySpan<byte> line, NginxLayout layout, Span<int> starts, Span<int> lengths, out TypedValues typed)
     {
         typed = default;
@@ -340,9 +347,6 @@ public sealed class NginxSource : ILogSource, ISniffDetail
         }
 
         var fields = layout.Fields;
-        var count = fields.Length;
-        starts = starts[..count];   // same length as the loop bound: no bounds check per store
-        lengths = lengths[..count];
         var pos = 0;
         if (layout.Prefix.Length > 0)
         {
@@ -354,8 +358,94 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             pos = layout.Prefix.Length;
         }
 
-        // Pass 1: structure only. Values are located by the layout's literals; nothing is interpreted here, so the
-        // loop body has one scan and one small branch per field and no dispatch on the variable kind.
+        var status = Walk(line, fields, starts[..fields.Length], lengths[..fields.Length], ref pos);
+        if (status != Status.Ok)
+        {
+            return status;
+        }
+
+        typed.End = pos;
+        return ReadTyped(line, layout, starts, lengths, ref typed);
+    }
+
+    /// <summary>
+    /// The second read of a line the strict one refused, for a layout whose unquoted <c>$remote_user</c> stands
+    /// before a bracketed time (<see cref="NginxLayout.SpacedUserIndex"/>): the user is the one value of these
+    /// layouts that is written with its spaces as they are. The fields before the user are read as the layout
+    /// has them, and the name runs to the first literal behind which a well-formed time stands; the rest of the
+    /// line is then read by the layout and passes or fails with its own reason. Taken only when the identity
+    /// before the name is a dash (nginx writes a literal one there) and the first word of the name is neither
+    /// empty nor a dash, so a line with tokens added before the identity is still refused. Returns
+    /// <paramref name="strict"/>, the reason of the first read, when it does not apply.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Status TokeniseSpacedUser(ReadOnlySpan<byte> line, NginxLayout layout, Span<int> starts, Span<int> lengths, ref TypedValues typed, Status strict)
+    {
+        var fields = layout.Fields;
+        var count = fields.Length;
+        var u = layout.SpacedUserIndex;
+        var pos = layout.Prefix.Length;
+        if ((pos > 0 && !line.StartsWith(layout.Prefix)) || Walk(line, fields.AsSpan(0, u), starts[..u], lengths[..u], ref pos) != Status.Ok)
+        {
+            return strict;
+        }
+
+        if (u > 0 && fields[u - 1].Kind == NginxVariableKind.Ident && IsSet(line.Slice(starts[u - 1], lengths[u - 1])))
+        {
+            return strict;
+        }
+
+        var rest = line[pos..];
+        if (rest.IsEmpty || rest[0] == (byte)' ' || (rest[0] == (byte)'-' && rest.Length > 1 && rest[1] == (byte)' '))
+        {
+            return strict;
+        }
+
+        ReadOnlySpan<byte> terminator = fields[u].Terminator;
+        ref readonly var time = ref fields[u + 1];
+        var width = time.FixedWidth;
+        var from = 1;
+        while (true)
+        {
+            var at = rest[from..].IndexOf(terminator);
+            if (at < 0)
+            {
+                return strict;
+            }
+
+            var length = from + at;
+            var value = rest[(length + terminator.Length)..];
+            if (value.Length >= width
+                && (time.TermLength == 0 || (value.Length > width && value[width] == time.TermFirst))
+                && (time.Kind == NginxVariableKind.TimeLocal ? ClfTimestamp.TryParse(value[..width], out _) : Iso8601.TryParse(value[..width], out _)))
+            {
+                typed.SpacedUser = true;
+                starts[u] = pos;
+                lengths[u] = length;
+                pos += length + terminator.Length;
+                var status = Walk(line, fields.AsSpan(u + 1), starts[(u + 1)..count], lengths[(u + 1)..count], ref pos);
+                if (status != Status.Ok)
+                {
+                    return status;
+                }
+
+                typed.End = pos;
+                return ReadTyped(line, layout, starts, lengths, ref typed);
+            }
+
+            from = length + 1;
+        }
+    }
+
+    /// <summary>
+    /// Structure only: locates the values of <paramref name="fields"/> from <paramref name="pos"/> on by the
+    /// layout's literals. Nothing is interpreted here, so the loop body has one scan and one small branch per
+    /// field and no dispatch on the variable kind. The three spans have one length: no bounds check per store.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static Status Walk(ReadOnlySpan<byte> line, ReadOnlySpan<NginxField> fields, Span<int> starts, Span<int> lengths, ref int pos)
+    {
+        var count = fields.Length;
         for (var i = 0; i < count; i++)
         {
             ref readonly var field = ref fields[i];
@@ -418,9 +508,13 @@ public sealed class NginxSource : ILogSource, ISniffDetail
             pos += length + termLength;
         }
 
-        typed.End = pos;
+        return Status.Ok;
+    }
 
-        // Pass 1b: the two typed fields, by their compiled index.
+    /// <summary>The two typed fields of a line whose structure fits, by their compiled index.</summary>
+    private static Status ReadTyped(ReadOnlySpan<byte> line, NginxLayout layout, ReadOnlySpan<int> starts, ReadOnlySpan<int> lengths, ref TypedValues typed)
+    {
+        var fields = layout.Fields;
         var time = layout.TimeIndex;
         if (time >= 0)
         {
@@ -900,6 +994,9 @@ public sealed class NginxSource : ILogSource, ISniffDetail
 
         /// <summary>Offset just past the last field and its terminator; anything after it is trailing.</summary>
         public int End;
+
+        /// <summary>True when the line was read with a user name that holds spaces (<see cref="TokeniseSpacedUser"/>), whether or not the rest of it then fitted.</summary>
+        public bool SpacedUser;
     }
 
     private sealed class FileState(NginxLayout? fixedLayout)

@@ -140,7 +140,8 @@ public readonly struct NginxField
 /// Syntax: <c>$name</c> or <c>${name}</c> (letters, digits, underscore); everything else is literal. Two variables need a
 /// literal between them. A variable between double quotes is scanned quote-aware (a backslash escapes the next
 /// byte). <c>$time_local</c> and <c>$time_iso8601</c> are fixed width. An unquoted value ends at the next space (or the
-/// line end); bytes after the last field are <c>extras['trailing']</c>. <c>$ident</c> is accepted as the Apache
+/// line end), except a <c>$remote_user</c> before a bracketed time, which may hold spaces
+/// (<see cref="SpacedUserIndex"/>); bytes after the last field are <c>extras['trailing']</c>. <c>$ident</c> is accepted as the Apache
 /// <c>%l</c> field so the built-ins read Apache lines too.
 /// </para>
 /// </summary>
@@ -401,6 +402,13 @@ public sealed class NginxLayout
             ColumnIndexes = [.. columns],
             BodyBytesIndexes = [.. bodyBytes],
         };
+        var user = layout.UserIndex;
+        if (user >= 0 && user + 1 < fields.Length && fields[user].Scan == NginxScan.ToByte && fields[user].TermLength > 1
+            && fields[user + 1].Scan == NginxScan.Fixed && fields[user + 1].Kind is NginxVariableKind.TimeLocal or NginxVariableKind.TimeIso8601)
+        {
+            layout.SpacedUserIndex = user;
+        }
+
         return true;
     }
 
@@ -415,6 +423,13 @@ public sealed class NginxLayout
     internal int UserIndex { get; private init; } = -1;
 
     internal int RequestIndex { get; private init; } = -1;
+
+    /// <summary>
+    /// Index of an unquoted <c>$remote_user</c> that ends at a literal longer than a space with a fixed-width time
+    /// behind it (<c>$remote_user [$time_local]</c>, as in every built-in and derived layout), or -1. Such a
+    /// name can be delimited when it holds spaces: it runs to the literal that has a well-formed time behind it.
+    /// </summary>
+    internal int SpacedUserIndex { get; private set; } = -1;
 
     /// <summary>Fields written to <c>extras</c> as logged (<see cref="NginxVariableKind.Extra"/> and <see cref="NginxVariableKind.Ident"/>), in layout order.</summary>
     internal int[] ExtraIndexes { get; private init; } = [];
