@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Urlog.Core.Detection;
 using Urlog.Core.Metadata;
 
@@ -52,7 +53,7 @@ public sealed class ControlBytesApiTests
         var (factory, alice, caseId) = await SceneAsync();
         await using var _ = factory;
         using var __ = alice;
-        var record = new DetectionResult { Kind = FileKind.Log, SourceId = "generic", Confidence = 0.6f, Band = ConfidenceBand.Fallback, Flags = [FormatDetector.FlagLayoutUnknown], RegisteredSources = ["generic", "nginx", "syslog"] };
+        var record = new DetectionResult { Kind = FileKind.Log, SourceId = "generic", Confidence = 0.6f, Band = ConfidenceBand.Fallback, Flags = [FormatDetector.FlagLayoutUnknown], RegisteredSources = [.. factory.Services.GetRequiredService<SourceRules>().SourceIds] };
         await factory.AddFileAsync(caseId, "site.log", "a", f =>
         {
             f.DetectedSource = "generic";

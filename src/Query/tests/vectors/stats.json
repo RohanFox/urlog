@@ -544,5 +544,33 @@
       "length": 6,
       "message": "'users' is not a column of the result: host.name (dc(user) has no name: write it as dc(user) as n)"
     }
+  },
+  {
+    "name": "stats-w3c-time-taken-read-as-a-number",
+    "spl": "| stats avg(time-taken) max(time-taken) by cs-uri-stem",
+    "expect": {
+      "sql": "SELECT url_path AS `url.path`, avg(toFloat64OrNull(extras[{p0:String}])) AS `c0`, max(toFloat64OrNull(extras[{p1:String}])) AS `c1` FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND notEmpty(url_path) GROUP BY url_path",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:event.duration",
+        "p1": "String:event.duration"
+      },
+      "warnings": [
+        "cost:unindexed@12+10",
+        "cost:unindexed@28+10"
+      ],
+      "fields": [
+        "url.path",
+        "event.duration"
+      ],
+      "aggregate": true,
+      "columns": [
+        "url.path",
+        "avg(time-taken)",
+        "max(time-taken)"
+      ]
+    }
   }
 ]

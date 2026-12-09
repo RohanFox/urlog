@@ -12,7 +12,7 @@ public sealed class FieldStatsTests
     private static readonly string[] Sensitive =
     [
         "user.name", "source.ip", "destination.ip", "url.query", "http.request.referrer", "message", "raw",
-        "url.original", "network.forwarded_ip", "source.address", "ident",
+        "url.original", "network.forwarded_ip", "source.address", "ident", "http.request.cookie",
     ];
 
     [Fact]

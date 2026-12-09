@@ -1,0 +1,24 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 09:34:50
+#Fields: date time cs-method cs-uri-stem cs-uri-query c-ip cs-version cs-host s-computername s-sitename sc-status cs(Cookie) X-Forwarded-For x-edge-location
+2026-03-01 09:35:03 POST /favicon.ico - 198.51.100.44 HTTP/1.1 www.example.com WEB-01 W3SVC2 500 - 203.0.113.9,+10.0.0.1 ams
+2026-03-01 09:35:23 POST /default.htm - 203.0.113.100 HTTP/1.1 www.example.com WEB-02 W3SVC3 200 session=abc123;+theme=dark - fra
+2026-03-01 09:35:50 GET /reports/q1.pdf ReturnUrl=%2Fadmin 203.0.113.129 HTTP/1.1 www.example.com WEB-01 W3SVC3 200 session=abc123;+theme=dark - fra
+2026-03-01 09:35:59 GET / - 203.0.113.156 HTTP/1.1 www.example.com WEB-02 W3SVC2 302 - 203.0.113.9,+10.0.0.1 ams
+2026-03-01 09:36:11 POST / - 203.0.113.156 HTTP/1.1 www.example.com WEB-03 W3SVC2 500 session=abc123;+theme=dark 203.0.113.9,+10.0.0.1 fra
+2026-03-01 09:36:40 GET /default.htm - 198.51.100.247 HTTP/1.1 www.example.com WEB-03 W3SVC1 304 - - fra
+2026-03-01 09:37:14 POST / id=7 203.0.113.120 HTTP/1.1 www.example.com WEB-03 W3SVC2 302 session=abc123;+theme=dark - ams
+2026-03-01 09:37:14 GET /owa/auth/logon.aspx - 198.51.100.206 HTTP/1.1 www.example.com WEB-03 W3SVC2 302 session=abc123;+theme=dark 203.0.113.9,+10.0.0.1 ams
+2026-03-01 09:37:21 GET /owa/auth/logon.aspx - 198.51.100.148 HTTP/1.1 www.example.com WEB-02 W3SVC2 200 session=abc123;+theme=dark - ams
+2026-03-01 09:37:57 POST /owa/auth/logon.aspx - 203.0.113.232 HTTP/1.1 www.example.com WEB-02 W3SVC2 404 session=abc123;+theme=dark - ams
+2026-03-01 09:38:19 HEAD /aspnet_client/x.aspx - 203.0.113.45 HTTP/1.1 www.example.com WEB-03 W3SVC2 500 session=abc123;+theme=dark 203.0.113.9,+10.0.0.1 ams
+2026-03-01 09:38:29 POST /favicon.ico q=caf%C3%A9&page=2 203.0.113.168 HTTP/1.1 www.example.com WEB-02 W3SVC2 200 - - ams
+2026-03-01 09:38:57 HEAD /api/v1/items id=7 198.51.100.48 HTTP/1.1 www.example.com WEB-02 W3SVC3 500 - 203.0.113.9,+10.0.0.1 ams
+2026-03-01 09:39:19 GET /owa/auth/logon.aspx - 203.0.113.232 HTTP/1.1 www.example.com WEB-02 W3SVC3 500 session=abc123;+theme=dark - fra
+2026-03-01 09:39:52 POST /api/v1/items - 198.51.100.223 HTTP/1.1 www.example.com WEB-02 W3SVC1 200 session=abc123;+theme=dark - fra
+2026-03-01 09:40:30 GET /owa/auth/logon.aspx id=7 198.51.100.140 HTTP/1.1 www.example.com WEB-03 W3SVC1 302 session=abc123;+theme=dark - fra
+2026-03-01 09:40:37 GET /owa/auth/logon.aspx - 203.0.113.124 HTTP/1.1 www.example.com WEB-01 W3SVC1 500 session=abc123;+theme=dark - fra
+2026-03-01 09:41:05 HEAD /favicon.ico id=7 203.0.113.92 HTTP/1.1 www.example.com WEB-01 W3SVC1 404 - 203.0.113.9,+10.0.0.1 fra
+2026-03-01 09:41:19 GET / - 203.0.113.35 HTTP/1.1 www.example.com WEB-01 W3SVC3 401 - - ams
+2026-03-01 09:41:50 GET /reports/q1.pdf ReturnUrl=%2Fadmin 198.51.100.17 HTTP/1.1 www.example.com WEB-02 W3SVC3 404 - 203.0.113.9,+10.0.0.1 fra

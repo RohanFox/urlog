@@ -710,5 +710,14 @@
       "length": 5,
       "message": "not supported in v1: dedup (use stats count by <field>, or stats latest(raw) by <field> for one event of each)"
     }
+  },
+  {
+    "name": "w3c-time-taken-is-text-in-extras",
+    "spl": "time-taken>1000",
+    "error": {
+      "offset": 0,
+      "length": 15,
+      "message": "event.duration is a string: <, >, <= and >= need a numeric or time field"
+    }
   }
 ]

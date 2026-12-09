@@ -258,7 +258,10 @@ public static class Fixtures
                 UrlQuery: Str(o, "url_query"),
                 SyslogFacility: Str(o, "syslog_facility"),
                 ProcessPid: o.TryGetProperty("process_pid", out var pid) ? pid.GetUInt32() : 0U,
-                Extras: extras));
+                Extras: extras)
+            {
+                DestinationIp = o.TryGetProperty("destination_ip", out var destination) ? destination.GetString()! : "::",
+            });
         }
 
         return rows;
@@ -323,13 +326,23 @@ public sealed record ParsedRow(
             Extras: extras)
         {
             RawBytes = batch.Strings(EventColumn.Raw).Row(i).ToArray(),
+            DestinationIp = new IPAddress(batch.DestinationIp.AsSpan(i * 16, 16)).ToString(),
         };
     }
 
     /// <summary>The raw column's bytes, for the byte-for-byte check against the file (not part of equality).</summary>
     public ReadOnlyMemory<byte> RawBytes { get; init; }
 
+    /// <summary>The destination address (not part of equality: <see cref="SameEveryColumn"/> compares it).</summary>
+    public string DestinationIp { get; init; } = "::";
+
     public bool IsReject => Extras.ContainsKey("reject_reason");
+
+    /// <summary>Equality, and the columns equality leaves out: the HTTP columns, the syslog ones and the destination address.</summary>
+    public bool SameEveryColumn(ParsedRow? other) =>
+        Equals(other) && HttpMethod == other!.HttpMethod && HttpVersion == other.HttpVersion && HttpResponseBodyBytes == other.HttpResponseBodyBytes
+        && HttpReferrer == other.HttpReferrer && UserAgent == other.UserAgent && UrlQuery == other.UrlQuery && SyslogFacility == other.SyslogFacility
+        && ProcessPid == other.ProcessPid && DestinationIp == other.DestinationIp;
 
     public bool Equals(ParsedRow? other) =>
         other is not null && FileOffset == other.FileOffset && Ts == other.Ts && Host == other.Host && Program == other.Program

@@ -1,0 +1,26 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 10:39:02
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken
+2026-03-01 10:39:42 192.0.2.10 GET /aspnet_client/x.aspx - 80 carol@example.com 203.0.113.16 Mozilla/5.0+(compatible;+examplebot/1.0) https://www.example.com/default.htm 200 0 2 2485
+2026-03-01 10:39:51 192.0.2.10 GET /reports/q1.pdf - 80 - 203.0.113.37 - https://www.example.com/default.htm 500 0 2 3505
+2026-03-01 10:39:56 192.0.2.10 GET /aspnet_client/x.aspx q=caf%C3%A9&page=2 443 EXAMPLE\bob 198.51.100.206 curl/8.11.0 - 500 0 64 2356
+2026-03-01 10:40:30 192.0.2.10 GET /images/logo.png - 80 EXAMPLE\alice 198.51.100.49 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 https://www.example.com/default.htm 200 0 0 1494
+2026-03-01 10:40:41 192.0.2.10 GET /favicon.ico q=caf%C3%A9&page=2 443 - 198.51.100.16 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 - 404 0 0 1636
+2026-03-01 10:40:50 192.0.2.10 GET /owa/auth/logon.aspx - 80 carol@example.com 203.0.113.162 curl/8.11.0 - 500 0 64 2082
+2026-03-01 10:41:07 192.0.2.10 GET /owa/auth/logon.aspx id=7 80 carol@example.com 203.0.113.114 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 https://www.example.com/default.htm 401 0 0 1998
+2026-03-01 10:41:36 192.0.2.10 HEAD /owa/auth/logon.aspx - 80 - 203.0.113.41 curl/8.11.0 https://www.example.com/ 302 0 2 585
+2026-03-01 10:41:47 192.0.2.10 POST /aspnet_client/x.aspx id=7 443 carol@example.com 203.0.113.203 - - 302 0 0 1032
+2026-03-01 10:42:06 192.0.2.10 HEAD /aspnet_client/x.aspx - 80 EXAMPLE\alice 203.0.113.59 curl/8.11.0 https://www.example.com/default.htm 200 0 0 3262
+2026-03-01 10:42:31 192.0.2.10 GET /favicon.ico ReturnUrl=%2Fadmin 80 EXAMPLE\alice 203.0.113.103 curl/8.11.0 https://www.example.com/default.htm 200 0 2 2661
+2026-03-01 10:42:36 192.0.2.10 POST / - 443 EXAMPLE\alice 203.0.113.242 - - 404 0 64 520
+2026-03-01 10:42:52 192.0.2.10 HEAD /reports/q1.pdf - 443 carol@example.com 203.0.113.53 Mozilla/5.0+(compatible;+examplebot/1.0) https://www.example.com/default.htm 404 0 0 1810
+2026-03-01 10:42:58 192.0.2.10 GET /aspnet_client/x.aspx - 80 EXAMPLE\bob 198.51.100.217 curl/8.11.0 https://www.example.com/default.htm 200 0 0 774
+2026-03-01 10:43:10 192.0.2.10 GET /aspnet_client/x.aspx ReturnUrl=%2Fadmin 443 EXAMPLE\bob 203.0.113.192 - - 401 0 2 2342
+2026-03-01 10:43:39 192.0.2.10 GET /api/v1/items ReturnUrl=%2Fadmin 443 EXAMPLE\alice 203.0.113.163 python-requests/2.32.3 https://www.example.com/ 401 0 64 3691
+2026-03-01 10:43:52 192.0.2.10 GET / q=caf%C3%A9&page=2 80 - 198.51.100.229 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 https://www.example.com/default.htm 500 0 2 3833
+2026-03-01 10:44:17 192.0.2.10 GET /images/logo.png - 80 EXAMPLE\alice 198.51.100.76 - - 200 0 0 2817
+2026-03-01 10:44:50 192.0.2.10 GET /images/logo.png q=caf%C3%A9&page=2 80 - 203.0.113.39 curl/8.11.0 https://www.example.com/ 302 0 0 3721
+2026-03-01 10:45:03 192.0.2.10 GET /default.htm ReturnUrl=%2Fadmin 443 - 198.51.100.198 curl/8.11.0 - 200 0 2 2400
+2026-03-20 10:00:00 cut short
+not a request line at all

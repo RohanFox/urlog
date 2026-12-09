@@ -38,10 +38,13 @@ public sealed class ParseContext
 
     public uint ParseGeneration { get; init; } = 1;
 
-    /// <summary>Lowercase UTF-8 host name for formats that carry none (nginx, IIS, app logs).</summary>
+    /// <summary>Lowercase UTF-8 host name for formats that carry none (nginx, app logs) and for records without one.</summary>
     public ReadOnlyMemory<byte> DefaultHost { get; init; }
 
-    /// <summary>Offset of the source timezone for naive timestamps (RFC 3164, IIS). Formats with an offset ignore it.</summary>
+    /// <summary>
+    /// Offset of the source timezone for naive timestamps (RFC 3164, app logs). Formats with an offset ignore it,
+    /// and it is zero for a source whose times are UTC by definition (<see cref="SourceInfo.UtcTimestamps"/>).
+    /// </summary>
     public TimeSpan TimeZoneHint { get; init; }
 
     /// <summary>Year for timestamps without one (RFC 3164). Never guess from the clock.</summary>

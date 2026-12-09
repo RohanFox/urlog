@@ -5,7 +5,7 @@ BenchmarkDotNet harness for the SLO in `docs/design-record.md`, "Throughput SLO 
 ## Fixtures (`bench/data/`, gitignored)
 
 Three fixed-seed, 1 GiB files, generated on first use in about 5 s each by `bench/Fixtures/NginxGen.cs`,
-`SyslogGen.cs` and `GenericGen.cs`. The RNG is an in-repo xoshiro256**, so the bytes do not depend on the .NET version.
+`SyslogGen.cs`, `GenericGen.cs` and `IisGen.cs`. The RNG is an in-repo xoshiro256**, so the bytes do not depend on the .NET version.
 
 | File | Shape | Lines | Mean B/line | Oddities (5 %) |
 |---|---|---|---|---|
@@ -14,6 +14,7 @@ Three fixed-seed, 1 GiB files, generated on first use in about 5 s each by `benc
 | `nginx-unread-1g.log` | the same lines with the code behind the bracketed time, where no layout has a field, so the nginx source rejects every line | ~4.7 M | ~226 | as `nginx-1g.log` |
 | `syslog-1g.log` | 88 % RFC 3164, 12 % RFC 5424 | ~7.8 M | ~137 | no PRI, non-ASCII, 1-2 KB message, escaped quotes in structured data, IPv6, CRLF |
 | `generic-1g.log` | mixed application-log lines: ISO 8601 with and without a zone, bracketed BSD, CLF inside a line, epoch at the start or behind a key | ~11.8 M | ~91 | no oddity class; 31 % of lines carry no timestamp (stack-trace frames, continuation lines) and 0.8 % are blank. The sidecar's `Counts` holds the lines per kind |
+| `iis-1g.log` | IIS W3C extended log, the 17 fields of a default site with the two byte counts, CRLF; the four directive lines of a header at the start and again every 250,000 requests | ~5.0 M | ~215 | IPv6 client, 1-2 KB query, signed-in user with a referrer |
 
 Each file has a `<name>.meta.json` sidecar (seed, generator version, bytes, lines, oddity lines, SHA-256).
 A fixture is regenerated when the generator version or seed changes. `tests/Bench.Tests` pins the SHA-256
@@ -28,6 +29,7 @@ of an 8 MiB sample per generator: if that test fails, every baseline number is v
 | `TokeniseGeneric` | the same on the generic fixture through `GenericSource`, a fresh parse context per op | no | no: reported, `ungated` (the generic source is outside the SLO) |
 | `TokeniseNginxDerived` | the same on `nginx-site-1g.log` through `NginxSource`: `combined` with one token added behind the address, so the source derives the layout per chunk and every line goes through the table-driven walk | no | no: reported, `ungated` until a baseline is taken for it |
 | `TokeniseRejected` | the same on `nginx-unread-1g.log` through `NginxSource`: the token stands behind the time, where no layout has a field, so every line is rejected and dated by the fallback timestamp finder | no | no: reported, `ungated` (the reject path is outside the SLO) |
+| `TokeniseIis` | the same on `iis-1g.log` through `IisSource`, chunks cut by the source's own framing (a chunk never ends on a directive line) | no | no: reported, `ungated` until a baseline is taken for it |
 | `DetectFormat` | the detector on one sample (first 64 KB, last 4 KB) with every registered source; `Case` = `nginx`, `syslog`, `unclaimed-text` (every source reads its lines and refuses them), `utf16-syslog`, `signature` | no | no: reported, `ungated`. Its syslog case measured 145.9 and 118.6 µs in two runs of the same code, so a 10 % gate on it would measure the mode. The 50 ms budget per file is a test (`DetectorCorpusTests`) |
 | `Insert` | one pre-built block of `BlockSize` rows (100k / 250k / 500k) into the pinned `events` schema through the driver: `Tcp` = columnar blocks over native TCP + LZ4, `Http` = RowBinary over HTTP + LZ4, same block (ADR 0002's two transports, kept for the record) | yes | yes |
 | `InsertNative` | **the real insert path**: 2 M rows of real `EventBatch`es of `BatchRows` rows (100k / 250k / 500k, parsed once from the nginx fixture by `NginxSource`) through `NativeInserter` with `Writers` = 4 or 6 into the pinned schema with the text index, LZ4, 500k rows per INSERT; one op ends when every INSERT is acknowledged | yes | yes for 4 writers (the SLO configuration, compared on `Min`); 6 writers is ungated and reported for the curve |

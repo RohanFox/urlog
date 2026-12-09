@@ -1,0 +1,5 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 09:07:56
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken
+2026-03-01 09:08:31 192.0.2.10 GET /owa/auth/logon.aspx id=7 443 - 203.0.113.37 curl/8.11.0 - 302 0 0 513

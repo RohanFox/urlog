@@ -32,8 +32,11 @@ public interface ILogSource
 /// <paramref name="NaiveTimestamps"/> is true when the format can carry times without a zone, which the source
 /// reads with <see cref="ParseContext.TimeZoneHint"/>: one offset per file, so such a file is flagged when its
 /// events lie on both sides of a change of the zone's offset.
+/// <paramref name="UtcTimestamps"/> is true when the format writes its times in UTC without saying so on the line
+/// (IIS W3C). Core then hands the source a zero <see cref="ParseContext.TimeZoneHint"/>, so a record it rejects is
+/// dated as its parsed neighbours are and not by the zone of the file or the host.
 /// </summary>
-public sealed record SourceInfo(string Id, ImmutableArray<string> Aliases, string DisplayName, int Version, bool Stateful = false, bool NaiveTimestamps = false);
+public sealed record SourceInfo(string Id, ImmutableArray<string> Aliases, string DisplayName, int Version, bool Stateful = false, bool NaiveTimestamps = false, bool UtcTimestamps = false);
 
 /// <summary>Columns a source writes, besides the ones core fills. <paramref name="Version"/> bumps when the set changes.</summary>
 public sealed record FieldSchema(int Version, ImmutableArray<EventColumn> Columns);

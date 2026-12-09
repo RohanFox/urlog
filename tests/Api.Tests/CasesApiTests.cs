@@ -947,7 +947,7 @@ public sealed class CasesApiTests(ITestOutputHelper output)
         var flags = dashboard.RootElement.GetProperty("files").GetProperty("flags");
         Assert.Equal((1, 2, 1), (flags.GetProperty("not_understood").GetInt32(), flags.GetProperty("rejects_high").GetInt32(), flags.GetProperty("time_from_file").GetInt32()));
         // What an override may name, for the page's choice of another source.
-        Assert.Equal(["generic", "nginx", "syslog"], dashboard.RootElement.GetProperty("sources").EnumerateArray().Select(s => s.GetString()).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["generic", "iis", "nginx", "syslog"], dashboard.RootElement.GetProperty("sources").EnumerateArray().Select(s => s.GetString()).Order(StringComparer.Ordinal).ToArray());
     }
 
     private sealed class Scene : IAsyncDisposable

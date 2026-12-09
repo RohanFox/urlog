@@ -32,12 +32,12 @@ fields:
   - name: host.name
     column: host
     type: keyword
-    description: Host the event belongs to (per event for syslog and EVTX, the intake default otherwise)
-    aliases: [host, hostname, syslog.hostname, Computer]
+    description: Host the event belongs to (per event for syslog, EVTX and an IIS log with s-computername, the intake default otherwise)
+    aliases: [host, hostname, syslog.hostname, Computer, s-computername]
   - name: program
     column: program
     type: keyword
-    description: Logging program (syslog tag, nginx, EVTX provider)
+    description: Logging program (syslog tag, nginx, iis, EVTX provider)
     aliases: [app_name, appname, tag, syslogtag, programname, log.syslog.appname, provider]
   - name: log.level
     column: severity
@@ -48,7 +48,7 @@ fields:
     column: event_code
     type: int
     zero_is_absent: true
-    description: Numeric event code (EVTX EventID; the HTTP status for nginx)
+    description: Numeric event code (EVTX EventID; the HTTP status for nginx and IIS)
     aliases: [EventID, event_id, EventCode]
   - name: event.action
     column: event_action
@@ -65,7 +65,7 @@ fields:
     type: string
     sensitive: true
     description: User name as logged
-    aliases: [user, username, remote_user, TargetUserName, SubjectUserName]
+    aliases: [user, username, remote_user, TargetUserName, SubjectUserName, cs-username]
   - name: source.ip
     column: source_ip
     type: ip
@@ -119,19 +119,19 @@ fields:
   - name: http.response.body.bytes
     column: http_response_body_bytes
     type: int
-    description: Response body bytes ($body_bytes_sent, %b)
+    description: Response body bytes ($body_bytes_sent, %b); for IIS sc-bytes, which counts the headers too
     aliases: [body_bytes_sent, bytes, sc-bytes, http_response_body_bytes]
   - name: http.request.referrer
     column: http_referrer
     type: string
     sensitive: true
     description: Referer header as logged
-    aliases: [referer, referrer, http_referer, http_referrer]
+    aliases: [referer, referrer, http_referer, http_referrer, cs-referer]
   - name: user_agent.original
     column: user_agent
     type: string
     description: User-Agent header as logged
-    aliases: [useragent, user_agent, http_user_agent, ua]
+    aliases: [useragent, user_agent, http_user_agent, ua, cs-user-agent]
   - name: url.query
     column: url_query
     type: string
@@ -175,8 +175,8 @@ fields:
   - name: event.duration
     extra: event.duration
     type: extra
-    description: Request time as integer nanoseconds ($request_time)
-    aliases: [request_time, duration]
+    description: Request time as integer nanoseconds ($request_time; IIS time-taken, logged in milliseconds)
+    aliases: [request_time, duration, time-taken]
   - name: http.response.bytes
     extra: http.response.bytes
     type: extra
@@ -185,8 +185,8 @@ fields:
   - name: http.request.bytes
     extra: http.request.bytes
     type: extra
-    description: Request bytes ($request_length)
-    aliases: [request_length]
+    description: Request bytes ($request_length, cs-bytes)
+    aliases: [request_length, cs-bytes]
   - name: network.forwarded_ip
     extra: network.forwarded_ip
     type: extra
@@ -196,8 +196,8 @@ fields:
   - name: url.domain
     extra: url.domain
     type: extra
-    description: Host header ($host)
-    aliases: [http_host, vhost]
+    description: Host header ($host, cs-host)
+    aliases: [http_host, vhost, cs-host]
   - name: server.domain
     extra: server.domain
     type: extra
@@ -247,7 +247,7 @@ fields:
     extra: source.address
     type: extra
     sensitive: true
-    description: Client token that is not an IP address (HostnameLookups, "unknown")
+    description: Client token that is not an IP address (HostnameLookups, "unknown"), or an address logged with a zone id
     aliases: []
   - name: http.request.line
     extra: http.request.line
@@ -285,6 +285,38 @@ fields:
     type: extra
     description: Token 4 of those a site added between the address and the identity (derived layout combined+n); its meaning is the site's
     aliases: []
+  - name: server.port
+    extra: server.port
+    type: extra
+    description: Port the request arrived on (s-port)
+    aliases: [s-port]
+  - name: http.request.cookie
+    extra: http.request.cookie
+    type: extra
+    sensitive: true
+    top_values: false
+    description: Cookie header as logged (IIS cs(Cookie))
+    aliases: [cs-cookie]
+  - name: iis.substatus
+    extra: iis.substatus
+    type: extra
+    description: IIS substatus of the response (sc-substatus)
+    aliases: [sc-substatus]
+  - name: iis.win32_status
+    extra: iis.win32_status
+    type: extra
+    description: Windows status code of the request (sc-win32-status)
+    aliases: [sc-win32-status]
+  - name: iis.site
+    extra: iis.site
+    type: extra
+    description: IIS site instance (s-sitename)
+    aliases: [s-sitename]
+  - name: iis.directive
+    extra: iis.directive
+    type: extra
+    description: On a row made from a directive line of a W3C log, the directive's name in lower case (software, version, date, fields)
+    aliases: []
   - name: log.syslog.procid
     extra: log.syslog.procid
     type: extra
@@ -318,7 +350,7 @@ fields:
   - name: timestamp.source
     extra: timestamp.source
     type: extra
-    description: Where the time of a row came from when no parser read it (a generic line without one - previous, file, none; a rejected line - reject, previous)
+    description: Where the time of a row came from when it is not the line's own (a generic line without one - previous, file, none; a rejected line - reject, previous; a W3C row dated from a #Date directive - header, a directive line without one - previous)
     aliases: [ts_source]
   - name: line.first_offset
     extra: line.first_offset

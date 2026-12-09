@@ -15,6 +15,7 @@
                     "Urlog.Bench.Benches.TokeniseGeneric.*",
                     "Urlog.Bench.Benches.TokeniseRejected.*",
                     "Urlog.Bench.Benches.TokeniseNginxDerived.*",
+                    "Urlog.Bench.Benches.TokeniseIis.*",
                     "Urlog.Bench.Benches.DetectFormat.*",
                     "Urlog.Bench.Benches.DecodeGzip.*"
                 ],

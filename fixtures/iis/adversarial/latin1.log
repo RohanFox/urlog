@@ -1,0 +1,7 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 00:00:00
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken
+2026-03-01 00:00:01 192.0.2.10 GET /café - 80 - 198.51.100.7 curl/8.11.0 - 200 0 0 1
+2026-03-01 00:00:02 192.0.2.10 GET /two - 80 - 198.51.100.7 curl/8.11.0 - 200 0 0 1
+2026-03-01 00:00:03 192.0.2.10 GET /three - 80 - 198.51.100.7 curl/8.11.0 - 200 0 0 1

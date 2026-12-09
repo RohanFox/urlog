@@ -1,0 +1,24 @@
+﻿#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 09:01:07
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken
+2026-03-01 09:01:11 192.0.2.10 GET /reports/q1.pdf id=7 80 - 198.51.100.229 Mozilla/5.0+(compatible;+examplebot/1.0) - 200 0 2 2118
+2026-03-01 09:01:49 192.0.2.10 GET /api/v1/items q=caf%C3%A9&page=2 443 carol@example.com 203.0.113.176 - - 200 0 64 3790
+2026-03-01 09:02:12 192.0.2.10 GET /api/v1/items q=caf%C3%A9&page=2 443 - 203.0.113.174 - https://www.example.com/default.htm 404 0 2 3721
+2026-03-01 09:02:49 192.0.2.10 GET /aspnet_client/x.aspx ReturnUrl=%2Fadmin 443 - 203.0.113.97 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 https://www.example.com/ 304 0 64 39
+2026-03-01 09:03:18 192.0.2.10 HEAD /login.aspx id=7 80 EXAMPLE\bob 203.0.113.118 - - 401 0 64 91
+2026-03-01 09:03:40 192.0.2.10 GET /reports/q1.pdf - 443 - 203.0.113.198 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 - 302 0 2 2472
+2026-03-01 09:03:58 192.0.2.10 HEAD /default.htm ReturnUrl=%2Fadmin 80 carol@example.com 203.0.113.230 - https://www.example.com/ 404 0 0 3951
+2026-03-01 09:04:02 192.0.2.10 GET /reports/q1.pdf q=caf%C3%A9&page=2 80 - 203.0.113.247 curl/8.11.0 https://www.example.com/default.htm 200 0 64 3901
+2026-03-01 09:04:18 192.0.2.10 GET /favicon.ico q=caf%C3%A9&page=2 443 - 203.0.113.79 Mozilla/5.0+(compatible;+examplebot/1.0) - 302 0 64 3741
+2026-03-01 09:04:38 192.0.2.10 GET / id=7 443 carol@example.com 198.51.100.243 Mozilla/5.0+(compatible;+examplebot/1.0) - 404 0 2 641
+2026-03-01 09:04:46 192.0.2.10 HEAD /default.htm - 80 - 203.0.113.24 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 - 500 0 0 557
+2026-03-01 09:05:26 192.0.2.10 HEAD /images/logo.png ReturnUrl=%2Fadmin 80 - 198.51.100.133 - https://www.example.com/default.htm 200 0 2 1132
+2026-03-01 09:06:01 192.0.2.10 GET / id=7 443 - 203.0.113.185 curl/8.11.0 https://www.example.com/ 500 0 0 2231
+2026-03-01 09:06:20 192.0.2.10 POST /login.aspx - 80 carol@example.com 198.51.100.159 python-requests/2.32.3 https://www.example.com/ 200 0 2 3970
+2026-03-01 09:06:25 192.0.2.10 HEAD /aspnet_client/x.aspx ReturnUrl=%2Fadmin 443 - 203.0.113.232 python-requests/2.32.3 - 500 0 0 162
+2026-03-01 09:06:58 192.0.2.10 GET /api/v1/items - 443 EXAMPLE\alice 203.0.113.224 - - 200 0 0 1672
+2026-03-01 09:06:59 192.0.2.10 POST /reports/q1.pdf - 443 carol@example.com 198.51.100.98 curl/8.11.0 - 500 0 0 672
+2026-03-01 09:07:01 192.0.2.10 POST /reports/q1.pdf - 80 EXAMPLE\alice 198.51.100.217 python-requests/2.32.3 - 500 0 64 3832
+2026-03-01 09:07:12 192.0.2.10 GET /login.aspx - 443 EXAMPLE\bob 198.51.100.161 Mozilla/5.0+(compatible;+examplebot/1.0) - 200 0 0 3718
+2026-03-01 09:07:15 192.0.2.10 POST /login.aspx - 80 carol@example.com 198.51.100.33 - - 302 0 0 1740

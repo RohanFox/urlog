@@ -1,0 +1,24 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 09:42:04
+#Fields: time c-ip cs-method cs-uri-stem sc-status time-taken
+09:42:43 198.51.100.230 GET /login.aspx 404 3127
+09:42:47 203.0.113.237 POST /aspnet_client/x.aspx 200 3043
+09:43:01 198.51.100.164 HEAD /default.htm 200 2715
+09:43:40 203.0.113.117 GET /default.htm 200 2399
+09:44:18 198.51.100.10 GET /images/logo.png 302 2453
+09:44:22 203.0.113.36 HEAD /reports/q1.pdf 200 2844
+09:44:53 203.0.113.131 GET /reports/q1.pdf 200 387
+09:45:28 198.51.100.57 GET /aspnet_client/x.aspx 401 3400
+09:45:45 198.51.100.24 GET / 500 351
+09:46:06 203.0.113.226 GET /owa/auth/logon.aspx 302 3137
+09:46:11 198.51.100.218 GET / 200 1349
+09:46:30 203.0.113.70 HEAD /reports/q1.pdf 200 3181
+09:46:30 203.0.113.139 GET /images/logo.png 302 2528
+09:46:30 198.51.100.25 GET /favicon.ico 302 327
+09:46:50 198.51.100.154 GET /reports/q1.pdf 304 1298
+09:47:23 203.0.113.149 POST /images/logo.png 200 3814
+09:47:26 198.51.100.219 HEAD /default.htm 200 3501
+09:47:36 203.0.113.40 GET /login.aspx 304 263
+09:48:16 203.0.113.5 GET /favicon.ico 304 582
+09:48:42 203.0.113.106 HEAD /owa/auth/logon.aspx 200 530

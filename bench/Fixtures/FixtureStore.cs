@@ -34,6 +34,7 @@ public static class FixtureStore
     public const ulong NginxSeed = 0x4C4F47544F4F4C01UL;
     public const ulong SyslogSeed = 0x4C4F47544F4F4C02UL;
     public const ulong GenericSeed = 0x4C4F47544F4F4C03UL;
+    public const ulong IisSeed = 0x4C4F47544F4F4C04UL;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never };
 
@@ -50,6 +51,8 @@ public static class FixtureStore
     public static FixtureMeta NginxUnread1G() => Ensure("nginx-unread-1g.log", () => new NginxGen(NginxSeed, tokenBehindTime: true), OneGiB);
 
     public static FixtureMeta Generic1G() => Ensure("generic-1g.log", () => new GenericGen(GenericSeed), OneGiB);
+
+    public static FixtureMeta Iis1G() => Ensure("iis-1g.log", () => new IisGen(IisSeed), OneGiB);
 
     /// <summary>
     /// The 1 GiB nginx fixture as one gzip member at the level <c>gzip</c> and logrotate use by default. Derived from

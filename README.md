@@ -12,7 +12,7 @@ no detection rules, no dashboard builder.
 Pre-release. What is in the tree today:
 
 - **Sources**: nginx and Apache access logs (combined, common and custom `log_format` layouts), syslog
-  (RFC 3164, ISO 8601 timestamps, RFC 5424).
+  (RFC 3164, ISO 8601 timestamps, RFC 5424), IIS logs in the W3C extended format.
 - **Ingest**: a chunked, parallel parse pipeline with zero per-event allocation in the parsers, and
   inserts over the ClickHouse native protocol. Reads gzip, zstd, xz, bzip2 and UTF-16 input.
 - **Query**: the SPL filter grammar with time ranges, plus `stats count by`, `sort` and `head`, transpiled
@@ -28,7 +28,7 @@ Pre-release. What is in the tree today:
   strict content policy.
 
 Not in the tree yet: the other query verbs
-(`where`, full `stats`, `table`, `rex`, `timechart`), and further sources (EVTX, journald, IIS and others).
+(`where`, full `stats`, `table`, `rex`, `timechart`), and further sources (EVTX, journald and others).
 
 ## Requirements
 

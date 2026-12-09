@@ -965,5 +965,175 @@
       ],
       "aggregate": false
     }
+  },
+  {
+    "name": "alias-w3c-typed-columns",
+    "spl": "c-ip=198.51.100.7 cs-method=POST cs-uri-stem=/login.aspx sc-status=401 s-ip=192.0.2.10",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND ((source_ip = toIPv6({p0:String}) AND http_method = {p1:String} AND url_path = {p2:String} AND http_status = {p3:UInt64} AND destination_ip = toIPv6({p4:String}))) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:198.51.100.7",
+        "p1": "String:post",
+        "p2": "String:/login.aspx",
+        "p3": "UInt64:401",
+        "p4": "String:192.0.2.10",
+        "limit": "UInt64:100"
+      },
+      "warnings": [],
+      "fields": [
+        "source.ip",
+        "http.request.method",
+        "url.path",
+        "http.response.status_code",
+        "destination.ip"
+      ],
+      "aggregate": false
+    }
+  },
+  {
+    "name": "alias-w3c-headers-without-parentheses",
+    "spl": "cs-user-agent=*curl* cs-referer=*example.com* cs-username=carol@example.com",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND ((user_agent ILIKE {p0:String} AND http_referrer ILIKE {p1:String} AND user_name = {p2:String})) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:%curl%",
+        "p1": "String:%example.com%",
+        "p2": "String:carol@example.com",
+        "limit": "UInt64:100"
+      },
+      "warnings": [
+        "cost:unindexed@0+20",
+        "cost:unindexed@21+24"
+      ],
+      "fields": [
+        "user_agent.original",
+        "http.request.referrer",
+        "user.name"
+      ],
+      "aggregate": false
+    }
+  },
+  {
+    "name": "alias-w3c-extras-keys",
+    "spl": "sc-win32-status=5 s-port=443 cs-host=www.example.com cs-cookie=*session*",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND ((extras[{p0:String}] = {p1:String} AND extras[{p2:String}] = {p3:String} AND extras[{p4:String}] = {p5:String} AND extras[{p6:String}] ILIKE {p7:String})) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:iis.win32_status",
+        "p1": "String:5",
+        "p2": "String:server.port",
+        "p3": "String:443",
+        "p4": "String:url.domain",
+        "p5": "String:www.example.com",
+        "p6": "String:http.request.cookie",
+        "p7": "String:%session%",
+        "limit": "UInt64:100"
+      },
+      "warnings": [
+        "cost:unindexed@0+17",
+        "cost:unindexed@18+10",
+        "cost:unindexed@29+23",
+        "cost:unindexed@53+19"
+      ],
+      "fields": [
+        "iis.win32_status",
+        "server.port",
+        "url.domain",
+        "http.request.cookie"
+      ],
+      "aggregate": false
+    }
+  },
+  {
+    "name": "alias-w3c-response-bytes-is-a-number",
+    "spl": "sc-bytes>1000000",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND (http_response_body_bytes > {p0:UInt64}) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "UInt64:1000000",
+        "limit": "UInt64:100"
+      },
+      "warnings": [],
+      "fields": [
+        "http.response.body.bytes"
+      ],
+      "aggregate": false
+    }
+  },
+  {
+    "name": "alias-w3c-computer-name-is-the-host",
+    "spl": "s-computername=WEB-02",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND (host = {p0:String}) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:web-02",
+        "limit": "UInt64:100"
+      },
+      "warnings": [],
+      "fields": [
+        "host.name"
+      ],
+      "aggregate": false
+    }
+  },
+  {
+    "name": "w3c-directive-rows",
+    "spl": "iis.directive=fields",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND (extras[{p0:String}] = {p1:String}) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:iis.directive",
+        "p1": "String:fields",
+        "limit": "UInt64:100"
+      },
+      "warnings": [
+        "cost:unindexed@0+20"
+      ],
+      "fields": [
+        "iis.directive"
+      ],
+      "aggregate": false
+    }
+  },
+  {
+    "name": "w3c-header-kept-in-extras",
+    "spl": "cs-x-request-id=req-0001",
+    "expect": {
+      "sql": "SELECT ts, host, program, severity, source_ip, message FROM events_v WHERE case_id = {case:UInt64} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND (extras[{p0:String}] = {p1:String}) ORDER BY ts DESC LIMIT {limit:UInt64}",
+      "params": {
+        "case": "UInt64:1",
+        "from": "DateTime64(3):2026-03-01 00:00:00.000",
+        "to": "DateTime64(3):2026-04-01 00:00:00.000",
+        "p0": "String:cs-x-request-id",
+        "p1": "String:req-0001",
+        "limit": "UInt64:100"
+      },
+      "warnings": [
+        "meaning:unknown_field@0+15",
+        "cost:unindexed@0+24"
+      ],
+      "fields": [
+        "cs-x-request-id"
+      ],
+      "aggregate": false
+    }
   }
 ]

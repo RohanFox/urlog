@@ -51,6 +51,8 @@ internal static class FixtureWriter
             "Header-only stubs of recognised log formats this build does not parse: the binary systemd journal and, until its\nsource exists, the Windows event log. Kind `unparsed`, each with a message.");
         Group(files, "rejected", Writer.Rejected(), "Header-only packet capture stubs. Intake refuses them with a message.");
         Group(files, "container", w.Containers(), "Small archives of synthetic logs. The detector reports the chain; intake expands them and detects each member.");
+        Group(files, "iis", IisSamples.Build(),
+            "Synthetic IIS logs in the W3C extended format: both default field lists, a header repeated by a service start, a\nfield list that changes inside the file, custom fields, a layout without `date`, CRLF and LF, a BOM, UTF-16, three\ncompressions and an HTTPERR log. A file cut at the top is `probable` when a header stands near its end and goes to\n`generic` when none is left. Two files carry `#Fields:` and are not taken: a firewall log, whose header says its\ntimes are local, and a message tracking log, whose values are separated by commas.");
         foreach (var (name, bytes) in GenericSample.Build(w))
         {
             files["generic/" + name] = bytes;

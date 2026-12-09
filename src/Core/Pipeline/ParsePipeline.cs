@@ -222,7 +222,8 @@ public sealed class ParsePipeline
             FileId = file.FileId,
             ParseGeneration = file.ParseGeneration,
             DefaultHost = defaultHost,
-            TimeZoneHint = file.TimeZoneHint,
+            // A format whose times are UTC by definition has no use for the zone, and a line it rejects must not take it either.
+            TimeZoneHint = source.Info.UtcTimestamps ? TimeSpan.Zero : file.TimeZoneHint,
             YearHint = file.YearHint,
             Options = file.Options,
             FileTime = file.FileTime,

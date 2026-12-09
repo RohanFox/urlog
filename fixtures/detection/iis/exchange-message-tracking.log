@@ -1,0 +1,29 @@
+#Software: Microsoft Exchange Server
+#Version: 15.02.1544.004
+#Log-type: Message Tracking Log
+#Date: 2026-03-01T10:58:48.000Z
+#Fields: date-time,client-ip,client-hostname,server-ip,server-hostname,event-id,message-id,recipient-address,total-bytes,sender-address
+2026-03-01T10:58:57.000Z,203.0.113.162,mail-3.example.com,192.0.2.25,MAIL-01,SEND,<e290891e60c39cd2@example.com>,bob@example.com,39414,dave@example.net
+2026-03-01T10:59:17.000Z,198.51.100.29,mail-4.example.com,192.0.2.25,MAIL-01,RECEIVE,<7fee7cbbc9e372d9@example.com>,bob@example.com,65398,dave@example.net
+2026-03-01T10:59:48.000Z,198.51.100.230,mail-2.example.com,192.0.2.25,MAIL-01,DELIVER,<648284845f6f83ca@example.com>,alice@example.com,70587,dave@example.net
+2026-03-01T11:00:18.000Z,198.51.100.81,mail-1.example.com,192.0.2.25,MAIL-01,DELIVER,<176633536b045042@example.com>,carol@example.com,11577,erin@example.net
+2026-03-01T11:00:46.000Z,203.0.113.76,mail-1.example.com,192.0.2.25,MAIL-01,DELIVER,<803f857a149d4c57@example.com>,alice@example.com,50912,dave@example.net
+2026-03-01T11:00:47.000Z,203.0.113.33,mail-2.example.com,192.0.2.25,MAIL-01,DELIVER,<eb27a2033f92ef23@example.com>,bob@example.com,4462,erin@example.net
+2026-03-01T11:00:58.000Z,203.0.113.194,mail-4.example.com,192.0.2.25,MAIL-01,RECEIVE,<852977c591e6937c@example.com>,alice@example.com,24457,dave@example.net
+2026-03-01T11:01:35.000Z,203.0.113.172,mail-1.example.com,192.0.2.25,MAIL-01,RECEIVE,<4101cc88492a4cbb@example.com>,alice@example.com,83005,dave@example.net
+2026-03-01T11:02:01.000Z,203.0.113.210,mail-4.example.com,192.0.2.25,MAIL-01,SEND,<f2832c68c79863d7@example.com>,alice@example.com,16000,erin@example.net
+2026-03-01T11:02:23.000Z,203.0.113.42,mail-3.example.com,192.0.2.25,MAIL-01,DELIVER,<463e138de71482fd@example.com>,carol@example.com,48938,erin@example.net
+2026-03-01T11:02:48.000Z,203.0.113.19,mail-2.example.com,192.0.2.25,MAIL-01,SEND,<4a46763a17651296@example.com>,bob@example.com,29378,erin@example.net
+2026-03-01T11:03:21.000Z,198.51.100.173,mail-1.example.com,192.0.2.25,MAIL-01,DELIVER,<17c23a1688f89845@example.com>,bob@example.com,5266,erin@example.net
+2026-03-01T11:03:44.000Z,198.51.100.28,mail-2.example.com,192.0.2.25,MAIL-01,DELIVER,<c6e62c22b8611a8d@example.com>,carol@example.com,43700,erin@example.net
+2026-03-01T11:04:22.000Z,198.51.100.231,mail-2.example.com,192.0.2.25,MAIL-01,SEND,<7010fcdc6b1628fa@example.com>,alice@example.com,41496,dave@example.net
+2026-03-01T11:04:40.000Z,198.51.100.59,mail-3.example.com,192.0.2.25,MAIL-01,RECEIVE,<dd22df74d7a349d6@example.com>,alice@example.com,47400,erin@example.net
+2026-03-01T11:04:43.000Z,198.51.100.147,mail-1.example.com,192.0.2.25,MAIL-01,RECEIVE,<83d39a88acc008d4@example.com>,alice@example.com,24866,dave@example.net
+2026-03-01T11:04:58.000Z,198.51.100.157,mail-4.example.com,192.0.2.25,MAIL-01,RECEIVE,<35895c224cda0039@example.com>,carol@example.com,49291,dave@example.net
+2026-03-01T11:05:10.000Z,203.0.113.52,mail-1.example.com,192.0.2.25,MAIL-01,RECEIVE,<e2fd9500d703e24c@example.com>,alice@example.com,27748,dave@example.net
+2026-03-01T11:05:31.000Z,203.0.113.141,mail-3.example.com,192.0.2.25,MAIL-01,SEND,<7eb7fc00ac227480@example.com>,alice@example.com,58992,dave@example.net
+2026-03-01T11:05:36.000Z,198.51.100.73,mail-3.example.com,192.0.2.25,MAIL-01,RECEIVE,<ce6abf1cc8448a3f@example.com>,bob@example.com,39111,dave@example.net
+2026-03-01T11:05:38.000Z,203.0.113.248,mail-4.example.com,192.0.2.25,MAIL-01,RECEIVE,<48f3dae172bbf61f@example.com>,carol@example.com,52472,erin@example.net
+2026-03-01T11:05:48.000Z,203.0.113.188,mail-3.example.com,192.0.2.25,MAIL-01,DELIVER,<4928c9a9eebfe34a@example.com>,alice@example.com,80968,erin@example.net
+2026-03-01T11:06:04.000Z,203.0.113.93,mail-2.example.com,192.0.2.25,MAIL-01,DELIVER,<323b2bfe607045e4@example.com>,carol@example.com,41457,dave@example.net
+2026-03-01T11:06:06.000Z,198.51.100.164,mail-2.example.com,192.0.2.25,MAIL-01,DELIVER,<b29a665b7085604e@example.com>,bob@example.com,42355,dave@example.net

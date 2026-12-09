@@ -1,0 +1,24 @@
+#Software: Microsoft Internet Information Services 10.0
+#Version: 1.0
+#Date: 2026-03-01 10:31:19
+#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken
+2026-03-01 10:31:52 192.0.2.10 GET /reports/q1.pdf ReturnUrl=%2Fadmin 443 - 198.51.100.64 python-requests/2.32.3 https://www.example.com/default.htm 304 0 2 3009
+2026-03-01 10:32:07 192.0.2.10 GET /aspnet_client/x.aspx ReturnUrl=%2Fadmin 80 - 198.51.100.103 curl/8.11.0 https://www.example.com/ 200 0 0 565
+2026-03-01 10:32:15 192.0.2.10 HEAD /login.aspx id=7 443 - 198.51.100.103 - https://www.example.com/ 500 0 0 3761
+2026-03-01 10:32:52 192.0.2.10 GET /favicon.ico - 443 - 203.0.113.245 python-requests/2.32.3 https://www.example.com/ 302 0 64 2889
+2026-03-01 10:33:20 192.0.2.10 GET /favicon.ico - 80 - 203.0.113.55 - https://www.example.com/default.htm 200 0 64 166
+2026-03-01 10:33:49 192.0.2.10 POST /api/v1/items ReturnUrl=%2Fadmin 80 carol@example.com 198.51.100.182 curl/8.11.0 https://www.example.com/default.htm 500 0 0 1840
+2026-03-01 10:33:49 192.0.2.10 HEAD /reports/q1.pdf q=caf%C3%A9&page=2 80 - 203.0.113.216 curl/8.11.0 - 302 0 0 542
+2026-03-01 10:34:18 192.0.2.10 GET / - 443 carol@example.com 203.0.113.235 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 - 302 0 0 624
+2026-03-01 10:34:32 192.0.2.10 HEAD /reports/q1.pdf id=7 443 - 203.0.113.172 python-requests/2.32.3 https://www.example.com/default.htm 404 0 2 3391
+2026-03-01 10:34:52 192.0.2.10 GET /images/logo.png - 80 - 203.0.113.26 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 - 500 0 64 1395
+2026-03-01 10:35:15 192.0.2.10 GET / q=caf%C3%A9&page=2 443 - 198.51.100.118 python-requests/2.32.3 https://www.example.com/default.htm 500 0 64 678
+2026-03-01 10:35:20 192.0.2.10 POST /images/logo.png q=caf%C3%A9&page=2 80 - 203.0.113.230 - - 200 0 64 2518
+2026-03-01 10:35:47 192.0.2.10 GET /favicon.ico - 443 - 198.51.100.134 Mozilla/5.0+(compatible;+examplebot/1.0) - 302 0 64 1382
+2026-03-01 10:36:16 192.0.2.10 POST / - 443 EXAMPLE\bob 198.51.100.190 python-requests/2.32.3 - 404 0 2 1976
+2026-03-01 10:36:54 192.0.2.10 HEAD /login.aspx - 443 EXAMPLE\bob 203.0.113.4 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 https://www.example.com/default.htm 404 0 0 20
+2026-03-01 10:37:23 192.0.2.10 HEAD /reports/q1.pdf id=7 443 - 203.0.113.63 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/131.0.0.0+Safari/537.36 https://www.example.com/default.htm 302 0 0 3322
+2026-03-01 10:38:01 192.0.2.10 HEAD /owa/auth/logon.aspx ReturnUrl=%2Fadmin 443 - 203.0.113.95 - - 304 0 0 16
+2026-03-01 10:38:33 192.0.2.10 GET /favicon.ico ReturnUrl=%2Fadmin 443 - 203.0.113.47 curl/8.11.0 - 401 0 64 2388
+2026-03-01 10:38:39 192.0.2.10 GET /default.htm - 80 carol@example.com 203.0.113.182 - - 304 0 2 31
+2026-03-01 10:38:40 192.0.2.10 POST /aspnet_client/x.aspx - 443 EXAMPLE\bob 203.0.113.206 - https://www.example.com/default.htm 401 0 2 1396

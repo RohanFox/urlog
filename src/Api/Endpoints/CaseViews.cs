@@ -72,7 +72,8 @@ internal static class CaseViews
         var flags = new List<string>();
         Flag(flags, "unassigned", host is null && isLog);
         Flag(flags, "host_inferred", file.HostInferred);
-        Flag(flags, "timezone_assumed", isLog && file.Timezone is null && (host?.TimezoneAssumed ?? true));
+        // A source whose times are UTC by definition does not read the zone: an assumed one says nothing about its rows.
+        Flag(flags, "timezone_assumed", isLog && file.Timezone is null && (host?.TimezoneAssumed ?? true) && !rules.TimesAreUtc(SourceRules.EffectiveSource(file)));
         Flag(flags, "year_assumed", isLog && file.YearAssumed);
         Flag(flags, "input_truncated", file.InputTruncated);
         Flag(flags, "container_cut", file.ContainerCut);

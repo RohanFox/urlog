@@ -76,6 +76,12 @@ public sealed class SourceRules
     /// <summary>True when the source reads times without a zone, so the file's zone and year change its rows. An unknown source is taken to.</summary>
     public bool ReadsZone(string? sourceId) => sourceId is null || !_byName.TryGetValue(sourceId, out var info) || info.NaiveTimestamps;
 
+    /// <summary>
+    /// True when the source's times are UTC by definition (<see cref="SourceInfo.UtcTimestamps"/>): the zone of the
+    /// file reaches no row, so a file it reads carries no mark for an assumed zone.
+    /// </summary>
+    public bool TimesAreUtc(string? sourceId) => sourceId is not null && _byName.TryGetValue(sourceId, out var info) && info.UtcTimestamps;
+
     /// <summary>The version of the registered source; 0 for a source this build does not have.</summary>
     public int Version(string? sourceId) => sourceId is not null && _byName.TryGetValue(sourceId, out var info) ? info.Version : 0;
 

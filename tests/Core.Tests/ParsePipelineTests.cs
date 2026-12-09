@@ -197,6 +197,48 @@ public sealed class ParsePipelineTests
         Assert.Equal(data.Length, b.Bytes);
     }
 
+    [Fact]
+    public async Task ASourceWhoseTimesAreUtcGetsNoZoneSoWhatItRejectsIsDatedAsUtc()
+    {
+        var line = "2026-03-01 12:00:00 a line no source reads"u8.ToArray();
+        var file = File1 with { TimeZoneHint = TimeSpan.FromHours(3) };
+        var pipeline = new ParsePipeline(new PipelineBuffers(Options(inFlightBatches: 10)));
+
+        foreach (var (utc, expected) in new[] { (false, "2026-03-01T09:00:00Z"), (true, "2026-03-01T12:00:00Z") })
+        {
+            var source = new RejectingSource(utc);
+            var sink = new CollectingBatchSink();
+            await pipeline.RunAsync(new MemoryStream(line), source, file, sink, TestContext.Current.CancellationToken);
+
+            Assert.Equal(utc ? TimeSpan.Zero : TimeSpan.FromHours(3), source.SeenHint);
+            Assert.Equal(DateTimeOffset.Parse(expected, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds(), Assert.Single(sink.Batches).Ts[0]);
+            sink.ReturnAll();
+        }
+    }
+
+    /// <summary>Rejects every record and keeps the zone it was handed.</summary>
+    private sealed class RejectingSource(bool utcTimestamps) : ILogSource
+    {
+        public TimeSpan? SeenHint { get; private set; }
+
+        public SourceInfo Info { get; } = new("test-rejecting", [], "rejects every line", 1, UtcTimestamps: utcTimestamps);
+
+        public Framing Framing => Framing.Line;
+
+        public FieldSchema Schema { get; } = new(1, [EventColumn.Raw]);
+
+        public float Sniff(ReadOnlySpan<byte> head, ReadOnlySpan<byte> tail, SniffContext ctx) => 0f;
+
+        public void Parse(System.Buffers.ReadOnlySequence<byte> framedChunk, ParseContext ctx, IBatchWriter batch)
+        {
+            SeenHint = ctx.TimeZoneHint;
+            foreach (var record in framedChunk.Records(Framing, ctx))
+            {
+                ctx.Reject(record.Bytes, record.FileOffset, "not read"u8);
+            }
+        }
+    }
+
     /// <summary>Holds the first submitted batch until released, and cancels the run as soon as it gets one.</summary>
     private sealed class BlockingSink(CancellationTokenSource cts) : IBatchSink, IDisposable
     {
