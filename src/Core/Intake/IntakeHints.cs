@@ -67,7 +67,7 @@ public static class IntakeHints
             ZoneTextKind.Utc => true,
             ZoneTextKind.Offset or ZoneTextKind.MisreadOffset => IsOffsetForm(zone!),
             ZoneTextKind.StoredOnly => false,
-            _ => ZoneIds.TryFind(zone, out _),
+            _ => ZoneIds.RefusalOfNew(zone!) is null,
         };
     }
 
@@ -96,6 +96,34 @@ public static class IntakeHints
 
     /// <summary>True when rows parsed under this stored text by an earlier version were dated days off (<see cref="ZoneTextKind.MisreadOffset"/>).</summary>
     public static bool WasMisread(string? zone) => OffsetTextKind(zone, out _) == ZoneTextKind.MisreadOffset;
+
+    /// <summary>
+    /// Why <see cref="IsKnownZone"/> refuses a text, where there is more to say than that it is unknown: three
+    /// digits with the two ways to write them, a Windows zone name with the id to use, a zone the event store or
+    /// this system lacks. Null for a text that is accepted and for one that is plainly no zone.
+    /// </summary>
+    /// <param name="named">False leaves the text out of the reason.</param>
+    public static string? Refusal(string? zone, bool named = true)
+    {
+        if (zone is null || IsKnownZone(zone))
+        {
+            return null;
+        }
+
+        if (OffsetAdvice(zone) is { } advice)
+        {
+            return named ? $"'{zone.Trim()}' is not an offset; {advice}" : $"not an offset; {advice}";
+        }
+
+        if (OffsetTextKind(zone, out _) != ZoneTextKind.Named)
+        {
+            return null;
+        }
+
+        // A text that is no zone id and no Windows zone name: nothing to add to "unknown zone".
+        var text = zone.Trim();
+        return ZoneData.Knows(text) || ZoneData.IdForWindowsName(text) is not null ? ZoneIds.RefusalOfNew(text, named) : null;
+    }
 
     /// <summary>What to write in place of a refused text that looks like an offset; null when there is nothing better to say.</summary>
     public static string? OffsetAdvice(string? zone)

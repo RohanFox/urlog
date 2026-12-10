@@ -650,6 +650,16 @@ public sealed class CaseSettingsTests
         await Assert.ThrowsAsync<ArgumentException>(() => HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, now, new HostEdit(default, Change.To("+16:00"), default), true, scene.Clock, Ct));
         await Assert.ThrowsAsync<ArgumentException>(() => HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-09", "+02:00:30", null, scene.Clock, Ct));
         Assert.Equal("+05:30", (await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct)).Timezone);
+
+        // A Windows zone name is no zone on any system, and the answer names the id to write. One stored earlier
+        // and sent back as it is passes like any stored text.
+        var windows = await Assert.ThrowsAsync<ArgumentException>(() => HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, now, new HostEdit(default, Change.To("W. Europe Standard Time"), default), true, scene.Clock, Ct));
+        Assert.Equal("timezone: 'W. Europe Standard Time' is a Windows zone name; use Europe/Berlin", windows.Message);
+        await db.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Timezone, "W. Europe Standard Time"), Ct);
+        db.ChangeTracker.Clear();
+        var resent = await HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, now, new HostEdit(Change.To("web-windows"), Change.To("W. Europe Standard Time"), default), true, scene.Clock, Ct);
+        Assert.True(resent.Changed);
+        Assert.Equal("W. Europe Standard Time", (await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct)).Timezone);
     }
 
     [Fact]

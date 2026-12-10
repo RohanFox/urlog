@@ -96,8 +96,8 @@ public sealed record UploadFields
 
         if (timezone is not null && !IntakeHints.IsKnownZone(timezone))
         {
-            error = IntakeHints.OffsetAdvice(timezone) is { } advice
-                ? $"Upload-Metadata {TimezoneKey}: not an offset; {advice}"
+            error = IntakeHints.Refusal(timezone, named: false) is { } why
+                ? $"Upload-Metadata {TimezoneKey}: {why}"
                 : $"Upload-Metadata {TimezoneKey}: unknown zone; use an IANA id, UTC, or an offset like +02:00";
             return false;
         }

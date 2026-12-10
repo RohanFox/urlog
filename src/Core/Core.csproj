@@ -35,5 +35,7 @@
   <ItemGroup>
     <!-- The ClickHouse migrations ship inside the assembly so a self-contained binary carries its own schema. -->
     <EmbeddedResource Include="../../migrations/clickhouse/*.sql" LogicalName="migrations/clickhouse/%(Filename)%(Extension)" />
+    <!-- The zone data the project reads, one release, replaced only by a reviewed change (docs/adr/0006-pinned-zone-data.md). -->
+    <EmbeddedResource Include="Zones/tzdb.nzd" LogicalName="zones/tzdb.nzd" />
   </ItemGroup>
 </Project>

@@ -636,8 +636,8 @@ public static class FileSettingsOperations
     {
         if (zone is not null && (zone.Length > 64 || !IntakeHints.IsKnownZone(zone)))
         {
-            throw new ArgumentException(IntakeHints.OffsetAdvice(zone) is { } advice
-                ? $"timezone: '{zone}' is not an offset; {advice}"
+            throw new ArgumentException(IntakeHints.Refusal(zone) is { } reason
+                ? $"timezone: {reason}"
                 : $"timezone: unknown zone '{zone}'; use an IANA id, UTC, or an offset like +02:00");
         }
     }

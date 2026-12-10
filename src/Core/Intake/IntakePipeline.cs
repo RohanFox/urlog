@@ -132,8 +132,8 @@ public sealed class IntakePipeline
 
         if (!IntakeHints.IsKnownZone(request.Timezone))
         {
-            throw new IntakeRefusedException(IntakeHints.OffsetAdvice(request.Timezone) is { } advice
-                ? $"timezone '{request.Timezone}' is not an offset; {advice}"
+            throw new IntakeRefusedException(IntakeHints.Refusal(request.Timezone) is { } reason
+                ? $"timezone {reason}"
                 : $"unknown timezone '{request.Timezone}'; use an IANA id, UTC, or an offset like +02:00");
         }
 

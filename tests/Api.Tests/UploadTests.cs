@@ -300,6 +300,7 @@ public sealed class UploadTests
         { "timezone", "Mars/Olympus_Mons", "Upload-Metadata timezone: unknown zone" },
         { "timezone", "+530", "Upload-Metadata timezone: not an offset; write +05:30 or +0530" },
         { "timezone", "+15:00", "Upload-Metadata timezone: unknown zone" },
+        { "timezone", "W. Europe Standard Time", "Upload-Metadata timezone: a Windows zone name; use Europe/Berlin" },
         { "year", "20x6", "Upload-Metadata year: four digits" },
         { "year", "1969", "Upload-Metadata year: four digits" },
         { "year", "2999", "Upload-Metadata year: four digits" },

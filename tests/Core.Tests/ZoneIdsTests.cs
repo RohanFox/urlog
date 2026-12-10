@@ -1,10 +1,8 @@
-using NodaTime.TimeZones;
-
 namespace Urlog.Core.Tests;
 
 /// <summary>
 /// IANA zone ids resolve on Linux and on Windows, to the same offsets, and an id that names no zone is refused on
-/// both. The build has no ICU, so on Windows the ids go through the table NodaTime carries.
+/// both. The build has no ICU, so on Windows the ids go through the table of the pinned zone data.
 /// </summary>
 public sealed class ZoneIdsTests
 {
@@ -79,7 +77,7 @@ public sealed class ZoneIdsTests
     [Fact]
     public void EveryIdOfTheTableResolvesAndKeepsTheOffsetsOfItsSystemZone()
     {
-        var table = TzdbDateTimeZoneSource.Default;
+        var table = ZoneData.Source;
         var unresolved = new List<string>();
         var different = new List<string>();
         var renamed = 0;

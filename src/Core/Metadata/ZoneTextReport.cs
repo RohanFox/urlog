@@ -74,7 +74,7 @@ public sealed record ZoneTextReport(IReadOnlyList<ZoneTextEntry> Entries)
         return new ZoneTextReport([.. texts.Values.Select(w =>
         {
             var kind = IntakeHints.OffsetTextKind(w.Text, out _);
-            return new ZoneTextEntry(w.Text, kind, kind != ZoneTextKind.Named || IntakeHints.IsKnownZone(w.Text), w.Hosts, w.OwnFiles, w.Parsed);
+            return new ZoneTextEntry(w.Text, kind, kind != ZoneTextKind.Named || ZoneIds.TryFind(w.Text, out _), w.Hosts, w.OwnFiles, w.Parsed);
         })]);
     }
 
