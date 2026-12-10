@@ -98,6 +98,8 @@ public static class FileSettingsOperations
             var details = actor.Stamp(new Dictionary<string, object?>(StringComparer.Ordinal));
             var reparse = false;
             var changed = false;
+            // The zone the file was parsed under, before this edit moves its host or its own zone: its own, else its host's.
+            var zoneBefore = file.Timezone ?? (file.HostId is { } hostBefore ? await db.Hosts.Where(h => h.Id == hostBefore).Select(h => h.Timezone).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) : null);
 
             if (edit.Host.IsSet)
             {
@@ -134,14 +136,15 @@ public static class FileSettingsOperations
             var readsZone = rules.ReadsZone(SourceRules.EffectiveSource(file));
             if (edit.Timezone.IsSet)
             {
-                var zone = string.IsNullOrWhiteSpace(edit.Timezone.Value) ? null : edit.Timezone.Value.Trim();
-                CheckZone(zone);
+                var zone = NewZone(string.IsNullOrWhiteSpace(edit.Timezone.Value) ? null : edit.Timezone.Value.Trim(), file.Timezone);
                 if (!string.Equals(zone, file.Timezone, StringComparison.Ordinal))
                 {
+                    // Rows parsed under a misread offset are wrong whatever the source: its rejected lines took the offset too.
+                    var repairs = IntakeHints.WasMisread(zoneBefore) && !rules.TimesAreUtc(SourceRules.EffectiveSource(file));
                     details["timezone"] = FromTo(file.Timezone, zone);
                     file.Timezone = zone;
                     changed = true;
-                    reparse |= readsZone;
+                    reparse |= readsZone || repairs;
                 }
             }
 
@@ -633,8 +636,26 @@ public static class FileSettingsOperations
     {
         if (zone is not null && (zone.Length > 64 || !IntakeHints.IsKnownZone(zone)))
         {
-            throw new ArgumentException($"timezone: unknown zone '{zone}'; use an IANA id, UTC, or an offset like +02:00");
+            throw new ArgumentException(IntakeHints.OffsetAdvice(zone) is { } advice
+                ? $"timezone: '{zone}' is not an offset; {advice}"
+                : $"timezone: unknown zone '{zone}'; use an IANA id, UTC, or an offset like +02:00");
         }
+    }
+
+    /// <summary>
+    /// The zone an edit stores. A text sent back as it is stored is not checked again: a client that resends the
+    /// record with another field changed must not be refused over a zone stored when the check was another. An
+    /// offset is stored in its full form all the same, so a short form sent over the same short form is a change:
+    /// that is how a zone an earlier version misread is set again.
+    /// </summary>
+    internal static string? NewZone(string? given, string? stored)
+    {
+        if (!string.Equals(given, stored, StringComparison.Ordinal))
+        {
+            CheckZone(given);
+        }
+
+        return IntakeHints.StoredForm(given);
     }
 
     internal static Dictionary<string, object?> FromTo(object? from, object? to) => new(StringComparer.Ordinal) { ["from"] = from, ["to"] = to };

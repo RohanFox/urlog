@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Urlog.Api.Contracts;
 using Urlog.Core.Detection;
+using Urlog.Core.Intake;
 using Urlog.Core.Metadata;
 using Microsoft.EntityFrameworkCore;
 using Host = Urlog.Core.Metadata.Host;
@@ -74,6 +75,9 @@ internal static class CaseViews
         Flag(flags, "host_inferred", file.HostInferred);
         // A source whose times are UTC by definition does not read the zone: an assumed one says nothing about its rows.
         Flag(flags, "timezone_assumed", isLog && file.Timezone is null && (host?.TimezoneAssumed ?? true) && !rules.TimesAreUtc(SourceRules.EffectiveSource(file)));
+        // The stored text says it: an offset is stored in full, so a short one was stored when it was still misread.
+        // Setting the zone again parses the file again and stores the full form.
+        Flag(flags, "zone_misread", isLog && parsed && IntakeHints.WasMisread(file.Timezone ?? host?.Timezone) && !rules.TimesAreUtc(SourceRules.EffectiveSource(file)));
         Flag(flags, "year_assumed", isLog && file.YearAssumed);
         Flag(flags, "input_truncated", file.InputTruncated);
         Flag(flags, "container_cut", file.ContainerCut);

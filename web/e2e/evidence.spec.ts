@@ -301,6 +301,29 @@ test('a file its source read badly says so in place of the tick, is counted, and
   await expect(page.getByRole('region', { name: 'Case overview' })).not.toContainText('not understood');
 });
 
+test('a file parsed under a misread zone offset says so, and where the zone is set', async ({ page }) => {
+  // No call of the API stores a short offset any more, so the mark is put into the server's own answer here:
+  // the list is the real one, with the flag and the stored text of such a file on its first row.
+  await page.route(/\/api\/v1\/cases\/\d+\/files(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { files: { original_name: string; timezone: string | null; flags: string[] }[] };
+    const file = body.files.find((f) => f.original_name === 'sample.log');
+    if (file !== undefined) {
+      file.timezone = '+2';
+      file.flags = [...file.flags, 'zone_misread'];
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await openCase(page);
+
+  const row = fileRow(page, 'sample.log');
+  await expect(row.locator('td.c-flags')).toContainText('zone offset misread');
+  await expect(row.getByText('To clear this, set the zone again through the API')).toBeInViewport({ ratio: 1 });
+  const shots = join(import.meta.dirname, '..', '..', 'test-logs', 'zone-misread');
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: join(shots, 'evidence-page.png'), fullPage: true });
+});
+
 test('a read-only member reads the files and has no way to upload', async ({ page }) => {
   await openCase(page);
   const address = new URL(page.url()).pathname;

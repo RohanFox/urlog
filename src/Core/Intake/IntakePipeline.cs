@@ -132,7 +132,9 @@ public sealed class IntakePipeline
 
         if (!IntakeHints.IsKnownZone(request.Timezone))
         {
-            throw new IntakeRefusedException($"unknown timezone '{request.Timezone}'; use an IANA id, UTC, or an offset like +02:00");
+            throw new IntakeRefusedException(IntakeHints.OffsetAdvice(request.Timezone) is { } advice
+                ? $"timezone '{request.Timezone}' is not an offset; {advice}"
+                : $"unknown timezone '{request.Timezone}'; use an IANA id, UTC, or an offset like +02:00");
         }
 
         if (request.OverrideSource is { } wanted && !_catalog.TryGet(wanted, out _))
@@ -211,7 +213,8 @@ public sealed class IntakePipeline
             Uploader = request.Uploader,
             UploaderUserId = request.UploaderUserId,
             ReceivedAt = now,
-            Timezone = request.Timezone,
+            // Without space around it, and an offset in full.
+            Timezone = IntakeHints.StoredForm(request.Timezone),
             YearHint = year.Year,
             YearAssumed = year.Assumed,
             YearGiven = request.Year is not null,

@@ -588,6 +588,141 @@ public sealed class CaseSettingsTests
     }
 
     [Fact]
+    public async Task SettingAMisreadOffsetAgainParsesEveryFileItReachedWhateverItsSource()
+    {
+        await using var scene = await Scene.CreateAsync(utcSource: true);
+        await using var db = scene.Open();
+        var host = await HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-01", null, null, scene.Clock, Ct);
+        // As a host stored before offsets were kept in full has it: the text was then read as two days.
+        await db.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Timezone, "+2").SetProperty(h => h.TimezoneAssumed, false), Ct);
+        db.ChangeTracker.Clear();
+        var nginx = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", hostId: host.Id);
+        var syslog = await scene.ParsedAsync(db, "b", "messages", source: "syslog", hostId: host.Id);
+        var iis = await scene.ParsedAsync(db, "c", "u_ex260301.log", source: "iis", hostId: host.Id);
+        var zoned = await scene.ParsedAsync(db, "d", "auth.log", source: "nginx", hostId: host.Id, edit: f => f.Timezone = Tokyo);
+        Assert.Equal(1, nginx.RejectCount);
+        var dump = await scene.DumpAsync();
+
+        // The same short text again is the repair: it is stored in full, which is a move of the zone.
+        var preview = await HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, 1, new HostEdit(default, Change.To("+2"), default), false, scene.Clock, Ct);
+        Assert.Equal((false, false, new ReparseCost(2, nginx.Size + syslog.Size)), (preview.Applied, preview.Changed, preview.Cost));
+        Assert.Equal(dump, await scene.DumpAsync());
+
+        var made = await HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, 1, new HostEdit(default, Change.To("+2"), default), true, scene.Clock, Ct);
+        Assert.Equal((true, true, 2, 2), (made.Applied, made.Changed, made.Cost.Files, made.Jobs));
+        var stored = await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct);
+        Assert.Equal(("+02:00", false, 2), (stored.Timezone, stored.TimezoneAssumed, stored.Version));
+        // The nginx file reads no zone for its rows, yet its rejected lines were dated two days off: it is parsed again.
+        // The file whose times are UTC by definition and the one with a zone of its own are not.
+        Assert.Equal([nginx.Id, syslog.Id], (await db.Jobs.AsNoTracking().Where(j => j.State == JobState.Queued).OrderBy(j => j.FileId).Select(j => j.FileId).ToListAsync(Ct)).ToArray());
+        var row = await db.Audit.AsNoTracking().OrderBy(a => a.Seq).LastAsync(Ct);
+        Assert.Contains("\"timezone\":{\"from\":\"+2\",\"to\":\"+02:00\",\"was_assumed\":false}", row.DetailsJson, StringComparison.Ordinal);
+        _ = (iis, zoned);
+
+        // In full over the full form: nothing to do.
+        var again = await HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, 2, new HostEdit(default, Change.To("+02:00"), default), true, scene.Clock, Ct);
+        Assert.Equal((true, false), (again.Applied, again.Changed));
+    }
+
+    [Fact]
+    public async Task AZoneSentBackAsItIsStoredIsNotCheckedAgainAndANewOneIs()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        var host = await HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-01", "+2", null, scene.Clock, Ct);
+        Assert.Equal("+02:00", host.Timezone);
+        // A text that is no offset stays as it is; one that reads as an offset comes back in full, three digits too.
+        foreach (var (kept, after) in new[] { ("+15:00", "+15:00"), ("+530", "+05:30") })
+        {
+            await db.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Timezone, kept), Ct);
+            db.ChangeTracker.Clear();
+            var version = (await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct)).Version;
+
+            // A client that sends the whole record back with another name.
+            var renamed = await HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, version, new HostEdit(Change.To("web-" + kept.Length + version), Change.To(kept), default), true, scene.Clock, Ct);
+            Assert.True(renamed.Changed);
+            Assert.Equal(after, (await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct)).Timezone);
+        }
+
+        var now = (await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct)).Version;
+        var threeDigits = await Assert.ThrowsAsync<ArgumentException>(() => HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, now, new HostEdit(default, Change.To("+630"), default), true, scene.Clock, Ct));
+        Assert.Contains("write +06:30 or +0630", threeDigits.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ArgumentException>(() => HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, host.Id, now, new HostEdit(default, Change.To("+16:00"), default), true, scene.Clock, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-09", "+02:00:30", null, scene.Clock, Ct));
+        Assert.Equal("+05:30", (await db.Hosts.AsNoTracking().SingleAsync(h => h.Id == host.Id, Ct)).Timezone);
+    }
+
+    [Fact]
+    public async Task AHostWhoseOffsetWasMisreadIsNotMergedUntilItsZoneIsSetAgain()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        var misread = await HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-01", null, null, scene.Clock, Ct);
+        var sound = await HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-02", Berlin, null, scene.Clock, Ct);
+        await db.Hosts.Where(h => h.Id == misread.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Timezone, "+2").SetProperty(h => h.TimezoneAssumed, false), Ct);
+        db.ChangeTracker.Clear();
+        var file = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", hostId: misread.Id);
+        var dump = await scene.DumpAsync();
+
+        // Away from it: its files would lose the mark with their rows still wrong.
+        var away = await Assert.ThrowsAsync<SettingsRefusedException>(() => HostOperations.MergeAsync(db, scene.Audit, scene.Alice, scene.CaseId, misread.Id, 1, sound.Id, scene.Clock, Ct));
+        Assert.Contains("'web-01'", away.Message, StringComparison.Ordinal);
+        Assert.Contains("set its zone again first", away.Message, StringComparison.Ordinal);
+        // Into it: the files of the other host would gain the mark.
+        var into = await Assert.ThrowsAsync<SettingsRefusedException>(() => HostOperations.MergeAsync(db, scene.Audit, scene.Alice, scene.CaseId, sound.Id, 1, misread.Id, scene.Clock, Ct));
+        Assert.Contains("'web-01'", into.Message, StringComparison.Ordinal);
+        Assert.Equal(dump, await scene.DumpAsync());
+
+        // The zone set again: the file is parsed again, and the merge goes through.
+        var set = await HostOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, misread.Id, 1, new HostEdit(default, Change.To("+02:00"), default), true, scene.Clock, Ct);
+        Assert.Equal(1, set.Jobs);
+        var (survivor, moved) = await HostOperations.MergeAsync(db, scene.Audit, scene.Alice, scene.CaseId, misread.Id, 2, sound.Id, scene.Clock, Ct);
+        Assert.Equal((sound.Id, 1), (survivor.Id, moved));
+        _ = file;
+    }
+
+    [Fact]
+    public async Task AZoneGivenToAFileUnderAHostWhoseOffsetWasMisreadParsesTheFileWhateverItsSource()
+    {
+        await using var scene = await Scene.CreateAsync();
+        await using var db = scene.Open();
+        // A file with no zone of its own under a host whose offset was misread: its rows were parsed under the
+        // host's text, so a zone given to the file itself parses it again, though its source reads no zone.
+        var host = await HostOperations.CreateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, "web-01", null, null, scene.Clock, Ct);
+        await db.Hosts.Where(h => h.Id == host.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Timezone, "+2").SetProperty(h => h.TimezoneAssumed, false), Ct);
+        db.ChangeTracker.Clear();
+        var under = await scene.ParsedAsync(db, "e", "under.log", source: "nginx", hostId: host.Id);
+        var beside = await scene.ParsedAsync(db, "f", "beside.log", source: "nginx", hostId: host.Id);
+        var own = await FileSettingsOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, under.Id, under.SettingsVersion, new FileEdit(default, false, Change.To<string?>("+02:00"), default), scene.Clock, Ct);
+        Assert.Equal(("+02:00", true), (own.File.Timezone, own.Job is not null));
+        Assert.Empty(await db.Jobs.AsNoTracking().Where(j => j.FileId == beside.Id && j.State == JobState.Queued).ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task AFilesOwnOffsetIsStoredInFullAndAMisreadOneSetAgainParsesTheFile()
+    {
+        await using var scene = await Scene.CreateAsync(utcSource: true);
+        await using var db = scene.Open();
+        var misread = await scene.ParsedAsync(db, "a", "access.log", source: "nginx", edit: f => f.Timezone = "+0200");
+        var sound = await scene.ParsedAsync(db, "b", "other.log", source: "nginx", edit: f => f.Timezone = "+03:00");
+        var utc = await scene.ParsedAsync(db, "c", "u_ex260301.log", source: "iis", edit: f => f.Timezone = "+2");
+
+        var repaired = await FileSettingsOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, misread.Id, misread.SettingsVersion, new FileEdit(default, false, Change.To<string?>("+2"), default), scene.Clock, Ct);
+        Assert.Equal(("+02:00", true), (repaired.File.Timezone, repaired.Job is not null));
+
+        // The same source under an offset that was never misread: its rows do not read the zone, so no parse.
+        var moved = await FileSettingsOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, sound.Id, sound.SettingsVersion, new FileEdit(default, false, Change.To<string?>("-5"), default), scene.Clock, Ct);
+        Assert.Equal(("-05:00", false), (moved.File.Timezone, moved.Job is not null));
+
+        // Times that are UTC by definition never took the offset.
+        var untouched = await FileSettingsOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, utc.Id, utc.SettingsVersion, new FileEdit(default, false, Change.To<string?>("+02:00"), default), scene.Clock, Ct);
+        Assert.Equal(("+02:00", false), (untouched.File.Timezone, untouched.Job is not null));
+
+        var refused = await Assert.ThrowsAsync<ArgumentException>(() => FileSettingsOperations.UpdateAsync(db, scene.Audit, scene.Alice, scene.Rules, scene.CaseId, sound.Id, sound.SettingsVersion + 1, new FileEdit(default, false, Change.To<string?>("+530"), default), scene.Clock, Ct));
+        Assert.Contains("write +05:30 or +0530", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AHostChangeThatReparsesNothingIsMadeWithoutAConfirmation()
     {
         await using var scene = await Scene.CreateAsync();
@@ -966,9 +1101,9 @@ public sealed class CaseSettingsTests
     }
 
     /// <summary>A source that is only asked what it is.</summary>
-    private sealed class NamedSource(string id, bool naive, int version = 1) : ILogSource
+    private sealed class NamedSource(string id, bool naive, int version = 1, bool utc = false) : ILogSource
     {
-        public SourceInfo Info { get; } = new(id, [], id, version, NaiveTimestamps: naive);
+        public SourceInfo Info { get; } = new(id, [], id, version, NaiveTimestamps: naive, UtcTimestamps: utc);
 
         public Framing Framing => Framing.Line;
 
@@ -1000,7 +1135,7 @@ public sealed class CaseSettingsTests
     {
         private readonly TempDb _temp;
 
-        private Scene(TempDb temp, long caseId, AuditActor alice)
+        private Scene(TempDb temp, long caseId, AuditActor alice, bool utcSource)
         {
             _temp = temp;
             CaseId = caseId;
@@ -1012,6 +1147,11 @@ public sealed class CaseSettingsTests
                 new SourceRegistration("syslog", ImmutableArray<string>.Empty, () => new NamedSource("syslog", naive: true)),
                 new SourceRegistration("generic", ["raw"], () => new NamedSource("generic", naive: true)),
             ]);
+            if (utcSource)
+            {
+                catalog.Add([new SourceRegistration("iis", ImmutableArray<string>.Empty, () => new NamedSource("iis", naive: false, utc: true))]);
+            }
+
             Rules = new SourceRules(catalog, (source, options) => source == "nginx" && options.TryGetValue("nginx.log_format", out var format) && format == "bad" ? "nginx.log_format: no variable in the format" : null);
         }
 
@@ -1029,13 +1169,14 @@ public sealed class CaseSettingsTests
 
         public string Path => _temp.Path;
 
-        public static async Task<Scene> CreateAsync()
+        /// <param name="utcSource">Registers a fourth source whose times are UTC by definition.</param>
+        public static async Task<Scene> CreateAsync(bool utcSource = false)
         {
             var temp = await TempDb.CreateAsync();
             await using var db = temp.Open();
             var owner = await TempDb.AddUserAsync(db);
             var @case = await TempDb.AddCaseAsync(db, owner);
-            return new Scene(temp, @case.Id, new AuditActor("alice", owner));
+            return new Scene(temp, @case.Id, new AuditActor("alice", owner), utcSource);
         }
 
         public static async Task<long> AddAdminAsync(MetadataDb db, string name)

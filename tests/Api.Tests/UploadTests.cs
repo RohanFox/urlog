@@ -298,6 +298,8 @@ public sealed class UploadTests
         { "host", "-web", "Upload-Metadata host: not a host name" },
         { "host", new string('h', 254), "Upload-Metadata host: longer than 253" },
         { "timezone", "Mars/Olympus_Mons", "Upload-Metadata timezone: unknown zone" },
+        { "timezone", "+530", "Upload-Metadata timezone: not an offset; write +05:30 or +0530" },
+        { "timezone", "+15:00", "Upload-Metadata timezone: unknown zone" },
         { "year", "20x6", "Upload-Metadata year: four digits" },
         { "year", "1969", "Upload-Metadata year: four digits" },
         { "year", "2999", "Upload-Metadata year: four digits" },

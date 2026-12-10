@@ -1,5 +1,6 @@
 using System.Globalization;
 using Urlog.Core.Audit;
+using Urlog.Core.Intake;
 using Microsoft.EntityFrameworkCore;
 
 namespace Urlog.Core.Metadata;
@@ -123,6 +124,7 @@ public static class HostOperations
         var normalised = CheckName(name);
         var zone = string.IsNullOrWhiteSpace(timezone) ? null : timezone.Trim();
         FileSettingsOperations.CheckZone(zone);
+        zone = IntakeHints.StoredForm(zone);
         SourceOptionSet.Check(sourceOptions, rules);
         try
         {
@@ -172,8 +174,6 @@ public static class HostOperations
             {
                 throw new ArgumentException("timezone: a zone is required");
             }
-
-            FileSettingsOperations.CheckZone(newZone);
         }
 
         if (edit.SourceOptions.IsSet)
@@ -188,6 +188,13 @@ public static class HostOperations
             var @case = await FileSettingsOperations.ActiveCaseAsync(db, caseId, cancellationToken).ConfigureAwait(false);
             var host = await LoadAsync(db, caseId, hostId, expectedVersion, cancellationToken).ConfigureAwait(false);
             var details = actor.Stamp(new Dictionary<string, object?>(StringComparer.Ordinal) { ["host_id"] = host.Id, ["host_name"] = host.Name });
+            if (newZone is not null)
+            {
+                newZone = FileSettingsOperations.NewZone(newZone, host.Timezone);
+            }
+
+            // Rows parsed under a misread offset are wrong whatever the source: its rejected lines took the offset too.
+            var repairs = IntakeHints.WasMisread(host.Timezone);
             var renamed = newName is not null && !string.Equals(newName, host.Name, StringComparison.Ordinal);
             var rezoned = newZone is not null && (!string.Equals(newZone, host.Timezone, StringComparison.Ordinal) || host.TimezoneAssumed);
             var zoneMoves = newZone is not null && !string.Equals(newZone, host.Timezone, StringComparison.Ordinal);
@@ -216,7 +223,7 @@ public static class HostOperations
             {
                 var source = SourceRules.EffectiveSource(file);
                 var hit = renamed
-                    || (zoneMoves && file.Timezone is null && rules.ReadsZone(source))
+                    || (zoneMoves && file.Timezone is null && (rules.ReadsZone(source) || (repairs && !rules.TimesAreUtc(source))))
                     || (changedKeys.Count > 0 && owners.Contains(source) && OwnOptionsLeaveOpen(file, changedKeys));
                 if (hit)
                 {
@@ -308,6 +315,17 @@ public static class HostOperations
             if (into.MergedIntoId is not null)
             {
                 throw new SettingsRefusedException($"host {intoId} ('{into.Name}') was itself merged into host {into.MergedIntoId}; merge into that one");
+            }
+
+            // A merge parses nothing, and the mark of a misread offset follows the host's text: files moved away
+            // from such a host would lose the mark with their rows still wrong, and files moved under one would
+            // gain it. Setting the zone again parses the files and stores the offset in full.
+            foreach (var side in new[] { host, into })
+            {
+                if (IntakeHints.WasMisread(side.Timezone))
+                {
+                    throw new SettingsRefusedException($"host {side.Id} ('{side.Name}') has the zone offset '{side.Timezone}', which was misread when its files were parsed; set its zone again first, written in full like +02:00, then merge");
+                }
             }
 
             var moved = await db.Files.Where(f => f.HostId == hostId).ExecuteUpdateAsync(s => s.SetProperty(f => f.HostId, intoId), cancellationToken).ConfigureAwait(false);

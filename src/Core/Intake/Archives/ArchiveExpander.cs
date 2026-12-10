@@ -254,7 +254,8 @@ public sealed class ArchiveExpander
             Uploader = container.Uploader,
             UploaderUserId = container.UploaderUserId,
             ReceivedAt = container.ReceivedAt,
-            Timezone = container.Timezone,
+            // An offset is stored in full, also where the container was stored with a short one or with three digits.
+            Timezone = IntakeHints.StoredForm(container.Timezone),
             YearHint = year.Year,
             YearAssumed = year.Assumed,
             YearGiven = container.YearGiven,

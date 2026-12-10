@@ -5,6 +5,7 @@ const NAMES: Record<string, string> = {
   host_inferred: 'host inferred',
   quarantined: 'quarantined',
   timezone_assumed: 'zone assumed',
+  zone_misread: 'zone offset misread',
   year_assumed: 'year assumed',
   input_truncated: 'input truncated',
   container_cut: 'archive cut',

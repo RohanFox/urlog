@@ -47,6 +47,7 @@ try
         "user" => await UserCommand.RunAsync(cli, cts.Token).ConfigureAwait(false),
         "case" => await CaseCommand.RunAsync(cli, cts.Token).ConfigureAwait(false),
         "sweep" => await SweepCommand.RunAsync(cli, cts.Token).ConfigureAwait(false),
+        "zones" => await ZonesCommand.RunAsync(cli, cts.Token).ConfigureAwait(false),
         "version" => Version(),
         _ => Unknown(args[0]),
     };
@@ -103,6 +104,7 @@ static void Usage()
         urlog case archive|reimport --db <metadata.db> --case <id> --evidence-root dir --archive-root dir [--as <user name>]
         urlog case usage --db <metadata.db> [--case <id>] [--evidence-root dir] [--cache-root dir] [--archive-root dir]
         urlog sweep --db <metadata.db> [--evidence-root dir] [--cache-root dir]
+        urlog zones --db <metadata.db>
         urlog version
 
         verify-audit walks the audit hash chain read-only and reports the first broken link (exit 1), then prints
@@ -159,6 +161,12 @@ static void Usage()
         puts each back under the name its record has (never a name from the archive), and queues the parses; the
         case is closed when the last has ended. Anything wrong with the archive refuses the whole re-import and
         restores nothing. A purge removes a case's archives too.
+        zones lists every zone text stored on a host or a file of a metadata file, what it is read as, and how
+        many parsed files it reaches. It only reads: it contacts no event store and writes nothing. An offset that
+        an earlier version misread (+2 taken for two days) is named; the files it reaches may hold wrong times
+        until the zone is set again, written in full (+02:00): once on a host for its files without a zone of
+        their own, and file by file where the text is the file's own, as on the members of an archive. The
+        listing is exact when the backend and the workers are stopped.
         sweep reads every stored file again and compares it with its intake record: integrity_ok or
         integrity_mismatch in the audit chain per file, and a file that changed or is gone is quarantined (exit 1).
         It needs the runner lock; a runner that is up sweeps nightly by itself and only while no job runs.

@@ -135,6 +135,24 @@ function ParseAgain({ file, reparse }: { file: FileResponse; reparse: Reparse | 
 }
 
 /**
+ * What stands beside a parsed file whose zone is an offset an earlier version read as a number of days (`+2` as
+ * two days). The mark follows the stored text, so it says the times may be wrong: a file parsed since is read
+ * rightly and keeps the mark, and a source whose lines carry their own offset has only its rejected lines
+ * affected. Setting the zone again parses the file and clears the mark. The page has no control for the zone,
+ * so the sentence names where it is set: on the file where the text is its own, else on its host or the file.
+ */
+function ZoneMisread({ file }: { file: FileResponse }) {
+  if (!file.flags.includes('zone_misread')) {
+    return null;
+  }
+  return (
+    <span className="file-reason warn-text">
+      Its zone offset was stored in a form an earlier version read as days, so times of this file may be wrong. To clear this, set the zone again through the API, written in full like <span className="mono">+02:00</span>, on {file.timezone === null ? 'its host or on this file' : 'this file'}: that parses it again.
+    </span>
+  );
+}
+
+/**
  * What a committed parse says about how well the file was read, when it says anything: the source understood
  * few of its lines, it rejected many, or the rows carry the file's time and none of their own. The file is
  * parsed all the same, and this stands where the tick would.
@@ -168,6 +186,7 @@ function Quality({ caseId, file, override, reparse, sources }: { caseId: number;
           {notUnderstood || rejectsHigh ? <Link to={rejectedLines(caseId, file)}>Show the rejected lines</Link> : null}
           {override === undefined ? null : <Offers file={file} override={override} sources={sources} asText={(notUnderstood || rejectsHigh) && source !== 'generic'} />}
         </span>
+        <ZoneMisread file={file} />
         <ParseAgain file={file} reparse={reparse} />
         {file.reparse === null ? null : <span className="sub"> · {file.reparse.kind} {file.reparse.state}</span>}
       </span>
@@ -254,6 +273,7 @@ function State({ caseId, file, running, failed, override, reparse, sources }: { 
             )}
           </>
         ) : null}
+        <ZoneMisread file={file} />
         <ParseAgain file={file} reparse={reparse} />
         {file.reparse === null ? null : <span className="sub"> · {file.reparse.kind} {file.reparse.state}</span>}
       </span>

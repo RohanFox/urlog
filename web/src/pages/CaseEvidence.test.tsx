@@ -91,6 +91,21 @@ describe('the evidence page of a case', () => {
     expect(within(screen.getByRole('region', { name: 'Case overview' })).queryByRole('button', { name: /year assumed/ })).toBeNull();
   });
 
+  it('says of a file parsed under a misread zone offset what may be wrong and where the zone is set', async () => {
+    open({
+      'GET /api/v1/cases/7/dashboard': { status: 200, body: dashboard() },
+      [`GET ${FILES}`]: { status: 200, body: { files: [fileRecord({ timezone: '+2', flags: ['zone_misread'] }), fileRecord({ id: 12, original_name: 'auth.log', timezone: null, flags: ['zone_misread'] })], next_after: null } },
+    });
+
+    // The text is the host's: the zone is set there, or on the file.
+    const under = (await screen.findByText('auth.log')).closest('tr') as HTMLElement;
+    expect(under).toHaveTextContent('on its host or on this file: that parses it again.');
+
+    const row = (await screen.findByText('access.log')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('zone offset misread');
+    expect(row).toHaveTextContent('Its zone offset was stored in a form an earlier version read as days, so times of this file may be wrong. To clear this, set the zone again through the API, written in full like +02:00, on this file: that parses it again.');
+  });
+
   it('shows the job that runs on its file, and the reason of a failed parse from its job', async () => {
     open({
       'GET /api/v1/cases/7/dashboard': {
